@@ -8,7 +8,13 @@ Stereo disparity -> points in a gravity-levelled frame (cuVSLAM pose + gravity) 
   0.6 m window, so it follows slopes and fills in under objects)
 - **slope**: ground slope > 20 deg, or slope change > 40 deg/m (crests, ditch edges)
 
-Unknown stays unknown (never free).
+- **dynamic**: a cell that was free and then blocks (person walking in) is `Dynamic`: blocks, but is
+  forgotten ~2 s (15 frames) after its last points. `TravMap::dynamic_mask()` returns these cells.
+- **see-through clearing**: blocked cells are projected into the current depth image; if the camera
+  measures clearly further along that ray twice, the object is gone and the cell resets to unknown.
+
+Unknown stays unknown (never free). Stereo: textureless pixels (sky, flat walls) are dropped before
+use, otherwise SGBM invents depth there and fake obstacles appear 1-3 m ahead.
 
 ## Run (laptop)
 
@@ -22,6 +28,7 @@ Unknown stays unknown (never free).
       $D/trav_1114a_120-420.mp4
 
 `disparity.py` (OpenCV SGBM, half res 480x270, 64 disparities) stands in for the live depth source.
+Colour video frames: `colour_frames.py <bag_dir> <disp_dir> 0 1 2 3` (chunks covering the window).
 Poses: cuVSLAM stereo+IMU (PyCuVSLAM 17.0.1) from the rover_vio testbed (branch work/isaac-cuvslam).
 Unit tests for the rules: `cd src/app_trav_map && cargo test --release`.
 
@@ -39,3 +46,10 @@ Unit tests for the rules: `cd src/app_trav_map && cargo test --release`.
 Video: `$D/trav_1114a_120-420.mp4`. Signs, poles, fences and hedges are blocked correctly. Known
 problems: orange speckle from the slope-change rule on stereo noise, and red blobs on open ground
 (e.g. ~365 s, under the rover) — to be tuned. Not run on orintwo yet.
+
+### 2026-11-29 v4 (4 cm bump gate, texture mask, dynamic mask, see-through clearing, colour)
+
+Map total 3.45 ms mean / 6.42 ms p95 (incl. clearing ~0.05 ms); SGBM + texture mask 6.1 ms mean.
+Slope speckle 998 -> ~60 cells; sky false obstacles gone; the 365 s blob (step 1781 cells) -> 628,
+remaining = pole + kerb. Dynamic mask not yet checked on a stretch with people (11-14 A ~1500 s has
+some). Video: `$D/trav_1114a_120-420_v4.mp4`.

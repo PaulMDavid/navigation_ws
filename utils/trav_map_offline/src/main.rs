@@ -137,7 +137,13 @@ fn main() {
             continue;
         }
         let disp = ImageReader::open(format!("{disp_dir}/disp/{st}.png")).unwrap().decode().unwrap().into_luma16();
-        let left = ImageReader::open(format!("{disp_dir}/left/{st}.png")).unwrap().decode().unwrap().into_luma8();
+        // colour frame from the bag if colour_frames.py was run, else the grey sequence frame
+        let rgb_path = format!("{disp_dir}/left_rgb/{st}.png");
+        let left = if std::path::Path::new(&rgb_path).exists() {
+            ImageReader::open(rgb_path).unwrap().decode().unwrap().into_rgb8()
+        } else {
+            ImageReader::open(format!("{disp_dir}/left/{st}.png")).unwrap().decode().unwrap().into_rgb8()
+        };
         let t0 = Instant::now();
         let r_lw = mmul(&r_lv, &pose.r);
         let r_lc = mmul(&r_lw, &r_rc);
@@ -168,9 +174,30 @@ fn main() {
         let pts_ms = t0.elapsed().as_secs_f64() * 1e3;
         let robot = mul(&r_lv, pose.t);
         map.integrate(&pts, robot[0], robot[1]);
+        // negative evidence: blocked cells the camera now sees past get cleared
+        let tc = Instant::now();
+        let r_cl = [0, 1, 2].map(|i| [0, 1, 2].map(|j| r_lc[j][i])); // camera <- level
+        let (wd0, hd0) = disp.dimensions();
+        let cleared = map.clear_seen_through(|x, y, z| {
+            let d = [x - t_lc[0], y - t_lc[1], z - t_lc[2]];
+            let pc = mul(&r_cl, d);
+            if pc[2] < min_range || pc[2] > max_range {
+                return None;
+            }
+            let (u, v) = (f * pc[0] / pc[2] + cx, f * pc[1] / pc[2] + cy);
+            if u < 0.0 || v < 0.0 || u >= wd0 as f32 || v >= hd0 as f32 {
+                return None;
+            }
+            let dm = disp.get_pixel(u as u32, v as u32)[0] as f32 / 16.0;
+            if dm <= 0.0 {
+                return None; // no depth there (no texture): no evidence either way
+            }
+            Some((f * base / dm, pc[2]))
+        });
+        let clear_ms = tc.elapsed().as_secs_f64() * 1e3;
         map.evaluate();
         let tm = map.timing;
-        tim.push((pts_ms, tm.insert_ms, tm.ground_ms, tm.rules_ms, pts.len()));
+        tim.push((pts_ms, tm.insert_ms + clear_ms, tm.ground_ms, tm.rules_ms, pts.len()));
         trail.push((robot[0], robot[1]));
 
         // ---------- render ----------
@@ -185,20 +212,38 @@ fn main() {
         // camera panel: 480x270 -> 800x450, blocked points tinted
         let sc = 800.0 / wd as f32;
         let mut tint: HashMap<(u32, u32), Cell> = HashMap::new();
+        // tint only points that are themselves the problem: above the step limit over the local ground
+        // (step cells), or on the ground of a slope cell
+        let gnd = map.ground();
+        let step_max = map.params().step_max_m;
         for (p, &(u, v)) in pts.iter().zip(&pix) {
             let c = class_at(p[0], p[1]);
-            if c == Cell::Step || c == Cell::Slope {
+            let ci = ((p[0] - x0) / 0.05).floor() as isize;
+            let ri = n as isize - 1 - ((p[1] - y0) / 0.05).floor() as isize;
+            if ci < 0 || ri < 0 || ci >= n as isize || ri >= n as isize {
+                continue;
+            }
+            let above = p[2] - gnd[ri as usize * n + ci as usize];
+            let hit = match c {
+                Cell::Step | Cell::Dynamic => above > step_max,
+                Cell::Slope => above <= step_max,
+                _ => false,
+            };
+            if hit {
                 tint.insert((u / stride, v / stride), c);
             }
         }
         for y in 0..450u32 {
             for x in 0..800u32 {
                 let (u, v) = (((x as f32) / sc) as u32, ((y as f32) / sc) as u32);
-                let g = left.get_pixel(u.min(wd - 1), v.min(hd - 1))[0];
+                let (lw, lh) = left.dimensions();
+                let o = *left.get_pixel(((x as f32) * lw as f32 / 800.0) as u32 % lw, ((y as f32) * lh as f32 / 450.0).min(lh as f32 - 1.0) as u32);
+                let mix = |c: [u8; 3]| Rgb([0, 1, 2].map(|k| ((o[k] as u16 * 2 + c[k] as u16 * 3) / 5) as u8));
                 let px = match tint.get(&(u / stride, v / stride)) {
-                    Some(Cell::Step) => Rgb([(g as u16 / 2 + 120).min(255) as u8, g / 3, g / 3]),
-                    Some(Cell::Slope) => Rgb([(g as u16 / 2 + 120).min(255) as u8, (g as u16 / 2 + 50) as u8, g / 4]),
-                    _ => Rgb([g, g, g]),
+                    Some(Cell::Step) => mix([255, 30, 30]),
+                    Some(Cell::Dynamic) => mix([255, 40, 255]),
+                    Some(Cell::Slope) => mix([255, 150, 20]),
+                    _ => o,
                 };
                 img.put_pixel(x, y, px);
             }
@@ -213,6 +258,7 @@ fn main() {
                 let col = match cls[i] {
                     Cell::Unknown => Rgb([38, 38, 42]),
                     Cell::Step => Rgb([225, 55, 55]),
+                    Cell::Dynamic => Rgb([235, 60, 235]),
                     Cell::Slope => Rgb([245, 150, 40]),
                     Cell::Free => {
                         let h = ((ground[i] - gz) / 0.6).clamp(-1.0, 1.0);
@@ -251,13 +297,16 @@ fn main() {
         let tsec = (st.parse::<i64>().unwrap() - t_first) as f32 / 1e9;
         let n_step = cls.iter().filter(|&&c| c == Cell::Step).count();
         let n_slope = cls.iter().filter(|&&c| c == Cell::Slope).count();
+        let n_dyn = cls.iter().filter(|&&c| c == Cell::Dynamic).count();
         let sl = map.slope_deg()[(n / 2) * n + n / 2];
         let lines = [
             format!("orintwo 11-14 A  t = {:6.1} s   (stereo SGBM + cuVSLAM pose, ZED only)", tsec + 120.0),
-            format!("points {:6}   pts {:4.2} ms  insert {:4.2} ms  ground {:4.2} ms  rules {:4.2} ms", pts.len(), pts_ms, tm.insert_ms, tm.ground_ms, tm.rules_ms),
-            format!("slope under rover {:5.1} deg   blocked cells: step {n_step:5}  slope {n_slope:5}", sl),
-            "map 8 x 8 m, 5 cm cells.  red = step > 10 cm over local ground,  orange = slope > 20 deg or".to_string(),
-            "slope change > 40 deg/m,  green = free (brightness = height),  dark = unknown,  ring = 4 m".to_string(),
+            format!("points {:5}  pts {:4.2}  insert {:4.2}  clear {:4.2}  ground {:4.2}  rules {:4.2} ms", pts.len(), pts_ms, tm.insert_ms, clear_ms, tm.ground_ms, tm.rules_ms),
+            format!("slope under rover {:5.1} deg  blocked: step {n_step:4}  dynamic {n_dyn:4}  slope {n_slope:4}  seen-through cleared {cleared:3}", sl),
+            "map 8 x 8 m, 5 cm cells.  red = step > 10 cm over local ground,  orange = slope > 20 deg, or".to_string(),
+            "slope change > 40 deg/m with > 4 cm jump to a neighbour cell.".to_string(),
+            "magenta = dynamic (blocked where it was free; expires ~2 s unseen)".to_string(),
+            "green = free (brightness = height),  dark = unknown,  ring = 4 m".to_string(),
         ];
         for (k, l) in lines.iter().enumerate() {
             draw_text_mut(&mut img, Rgb([230, 230, 230]), 16, 470 + 30 * k as i32, PxScale::from(19.0), &font, l);
