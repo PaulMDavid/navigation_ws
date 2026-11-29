@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::time::Instant;
+use trav_map::footprint::{Footprint, FootprintMap, Pass};
 use trav_map::{Cell, Params, TravMap};
 
 type M3 = [[f32; 3]; 3];
@@ -114,6 +115,8 @@ fn main() {
 
     let font = FontVec::try_from_vec(std::fs::read("/usr/share/fonts/liberation/LiberationMono-Regular.ttf").unwrap()).unwrap();
     let mut map = TravMap::new(Params::default());
+    let fp_view = get("footprint", 1.0) > 0.5; // 1: colour the map by the 4-wheel footprint check
+    let mut fp = FootprintMap::new(Footprint::default(), map.n(), map.params().res);
     let n = map.n();
     let (w_img, h_img, cell_px) = (1600u32, 800u32, 5u32);
     let mut ff = Command::new("ffmpeg")
@@ -196,8 +199,9 @@ fn main() {
         });
         let clear_ms = tc.elapsed().as_secs_f64() * 1e3;
         map.evaluate();
+        fp.evaluate(&map);
         let tm = map.timing;
-        tim.push((pts_ms, tm.insert_ms + clear_ms, tm.ground_ms, tm.rules_ms, pts.len()));
+        tim.push((pts_ms, tm.insert_ms + clear_ms, tm.ground_ms, tm.rules_ms + fp.ms, pts.len()));
         trail.push((robot[0], robot[1]));
 
         // ---------- render ----------
@@ -255,7 +259,19 @@ fn main() {
         for r in 0..n {
             for c in 0..n {
                 let i = r * n + c;
-                let col = match cls[i] {
+                let col = if fp_view {
+                    let k = fp.headings[i].count_ones();
+                    match (cls[i], fp.class[i]) {
+                        (Cell::Dynamic, _) => Rgb([235, 60, 235]),
+                        (_, Pass::Unknown) | (Cell::Unknown, _) => Rgb([38, 38, 42]),
+                        (_, Pass::Blocked) => Rgb([215, 50, 50]),
+                        (_, Pass::Free) => {
+                            // all 16 headings pass = bright green; few pass = yellow (tight spot)
+                            let f = k as f32 / 16.0;
+                            Rgb([(230.0 * (1.0 - f) + 60.0 * f) as u8, (170.0 + 40.0 * f) as u8, (40.0 + 60.0 * f) as u8])
+                        }
+                    }
+                } else { match cls[i] {
                     Cell::Unknown => Rgb([38, 38, 42]),
                     Cell::Step => Rgb([225, 55, 55]),
                     Cell::Dynamic => Rgb([235, 60, 235]),
@@ -265,7 +281,7 @@ fn main() {
                         let b = (130.0 + 90.0 * h) as u8;
                         Rgb([b / 2, b, (b as f32 * 0.7) as u8])
                     }
-                };
+                } };
                 for dy in 0..cell_px {
                     for dx in 0..cell_px {
                         img.put_pixel(800 + c as u32 * cell_px + dx, r as u32 * cell_px + dy, col);
@@ -286,6 +302,24 @@ fn main() {
         let rp = to_px(robot[0], robot[1]);
         draw_filled_circle_mut(&mut img, (rp.0 as i32, rp.1 as i32), 7, Rgb([255, 255, 255]));
         draw_line_segment_mut(&mut img, rp, (rp.0 + 30.0 * hd_v[0] / hl, rp.1 - 30.0 * hd_v[1] / hl), Rgb([255, 255, 255]));
+        // rover outline: belly rectangle + 4 wheels at the current pose
+        {
+            let cfg = &fp.cfg;
+            let (hx, hy) = (hd_v[0] / hl, hd_v[1] / hl);
+            let w2m = |bx: f32, by: f32| to_px(robot[0] + hx * bx - hy * by, robot[1] + hy * bx + hx * by);
+            let [ax, ay] = cfg.belly_half;
+            let corners = [w2m(ax, ay), w2m(ax, -ay), w2m(-ax, -ay), w2m(-ax, ay)];
+            for k in 0..4 {
+                draw_line_segment_mut(&mut img, corners[k], corners[(k + 1) % 4], Rgb([255, 255, 255]));
+            }
+            for [wx, wy] in cfg.wheels {
+                let (l, w) = (0.125f32, 0.05f32);
+                let q = [w2m(wx + l, wy + w), w2m(wx + l, wy - w), w2m(wx - l, wy - w), w2m(wx - l, wy + w)];
+                for k in 0..4 {
+                    draw_line_segment_mut(&mut img, q[k], q[(k + 1) % 4], Rgb([255, 220, 0]));
+                }
+            }
+        }
         // range ring at max_range
         for k in 0..180 {
             let a = k as f32 / 180.0 * std::f32::consts::TAU;
@@ -299,14 +333,15 @@ fn main() {
         let n_slope = cls.iter().filter(|&&c| c == Cell::Slope).count();
         let n_dyn = cls.iter().filter(|&&c| c == Cell::Dynamic).count();
         let sl = map.slope_deg()[(n / 2) * n + n / 2];
+        let n_fp_block = fp.class.iter().filter(|&&c| c == Pass::Blocked).count();
         let lines = [
             format!("orintwo 11-14 A  t = {:6.1} s   (stereo SGBM + cuVSLAM pose, ZED only)", tsec + 120.0),
             format!("points {:5}  pts {:4.2}  insert {:4.2}  clear {:4.2}  ground {:4.2}  rules {:4.2} ms", pts.len(), pts_ms, tm.insert_ms, clear_ms, tm.ground_ms, tm.rules_ms),
             format!("slope under rover {:5.1} deg  blocked: step {n_step:4}  dynamic {n_dyn:4}  slope {n_slope:4}  seen-through cleared {cleared:3}", sl),
-            "map 8 x 8 m, 5 cm cells.  red = step > 10 cm over local ground,  orange = slope > 20 deg, or".to_string(),
-            "slope change > 40 deg/m with > 4 cm jump to a neighbour cell.".to_string(),
-            "magenta = dynamic (blocked where it was free; expires ~2 s unseen)".to_string(),
-            "green = free (brightness = height),  dark = unknown,  ring = 4 m".to_string(),
+            format!("4-wheel footprint check {:4.2} ms   rover centre blocked in {n_fp_block} cells", fp.ms),
+            "map = where the rover CENTRE can be: green = all 16 headings ok, yellow = only some,".to_string(),
+            "red = no heading (wheel > 5 cm step/drop, belly obstacle > 5 cm, or tilt > 20 deg),".to_string(),
+            "magenta = dynamic object, dark = unknown.  white = belly, yellow = wheels.  ring = 4 m".to_string(),
         ];
         for (k, l) in lines.iter().enumerate() {
             draw_text_mut(&mut img, Rgb([230, 230, 230]), 16, 470 + 30 * k as i32, PxScale::from(19.0), &font, l);

@@ -17,6 +17,8 @@
 //!
 //! No dependencies; everything is O(cells x window) per evaluation (~0.5 M ops at the defaults).
 
+pub mod footprint;
+
 use std::time::Instant;
 
 #[derive(Clone, Debug)]
