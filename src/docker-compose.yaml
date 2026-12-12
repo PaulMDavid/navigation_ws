@@ -425,6 +425,8 @@ services:
       - XDG_RUNTIME_DIR=/tmp/runtime-root
       - ROS_DOMAIN_ID=0
       - CYCLONEDDS_URI=file:///etc/cyclonedds.xml
+      # false: plan only over ground the camera has seen (nav2_trav.launch.py)
+      - NAV2_ALLOW_UNKNOWN=${NAV2_ALLOW_UNKNOWN:-true}
     network_mode: host
     privileged: true
     working_dir: /workspace

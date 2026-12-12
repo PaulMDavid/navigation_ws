@@ -163,7 +163,7 @@ planner_server:
       plugin: "nav2_smac_planner/SmacPlannerHybrid"
       motion_model_for_search: "DUBIN"     # forward only
       minimum_turning_radius: 2.0          # [A] robot_control clamps at 1.5 m, 1.6 m was measured
-      allow_unknown: true                  # [A] unseen ground may be planned over (3x the cost), it is
+      allow_unknown: true                  # [A] set by NAV2_ALLOW_UNKNOWN (compose); unseen ground may be planned over (3x the cost), it is
                                            # seen and checked before the rover gets there
       tolerance: 0.5
       # no downsampling: its maximum would turn an obstacle next to unseen ground into "unknown"
