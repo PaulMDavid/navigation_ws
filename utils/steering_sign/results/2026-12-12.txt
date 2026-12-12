@@ -1,0 +1,70 @@
+drive_2026-11-21b_2026-11-21_124846_1.db3.zstd: 3710 cmd, 18477 imu, 185 s; mux (mode, max_angular): {('manual', 1.0): 927}
+ok   turning >= 60 s
+ok   cmd + >= 15 s
+ok   cmd - >= 15 s
+ok   |corr| >= 0.6
+FAIL gyro agrees with stereo-only VO
+turning 100 s (+56 / -45), lag 0.15 s, corr -0.957
+corr gyro vs stereo-only VO yaw rate 0.38
+INVALID: no conclusion
+
+drive_2026-11-21b_2026-11-21_124846_3.db3.zstd: 3833 cmd, 19093 imu, 192 s; mux (mode, max_angular): {('manual', 1.0): 958}
+ok   turning >= 60 s
+ok   cmd + >= 15 s
+ok   cmd - >= 15 s
+ok   |corr| >= 0.6
+ok   gyro agrees with stereo-only VO
+turning 80 s (+33 / -46), lag 0.15 s, corr -0.952
+corr gyro vs stereo-only VO yaw rate 0.94
+slope yaw_rate/cmd wz: -0.83;  vs the 1.5 m-clamped command: -0.83 (residual std 0.035 rad/s)
+  |R cmd| 2.5-5 m:    9 s, measured median radius 5.03 m, same sign as cmd 1 %
+  |R cmd| 5-20 m:   48 s, measured median radius 12.02 m, same sign as cmd 1 %
+
+drive_2026-11-21b_2026-11-21_124846_5.db3.zstd: 3830 cmd, 19074 imu, 191 s; mux (mode, max_angular): {('manual', 1.0): 957}
+ok   turning >= 60 s
+ok   cmd + >= 15 s
+ok   cmd - >= 15 s
+ok   |corr| >= 0.6
+ok   gyro agrees with stereo-only VO
+turning 104 s (+62 / -42), lag 0.15 s, corr -0.921
+corr gyro vs stereo-only VO yaw rate 0.93
+slope yaw_rate/cmd wz: -0.70;  vs the 1.5 m-clamped command: -0.77 (residual std 0.034 rad/s)
+  |R cmd| 2.5-5 m:    6 s, measured median radius 5.31 m, same sign as cmd 0 %
+  |R cmd| 5-20 m:   69 s, measured median radius 14.10 m, same sign as cmd 2 %
+
+drive_2026-11-14_130343_2.db3.zstd: 3092 cmd, 15405 imu, 155 s; mux (mode, max_angular): {('manual', 1.0): 773}
+ok   turning >= 60 s
+ok   cmd + >= 15 s
+ok   cmd - >= 15 s
+ok   |corr| >= 0.6
+ok   gyro agrees with stereo-only VO
+turning 63 s (+22 / -40), lag 0.25 s, corr -0.697
+corr gyro vs stereo-only VO yaw rate 0.95
+slope yaw_rate/cmd wz: -0.28;  vs the 1.5 m-clamped command: -0.87 (residual std 0.032 rad/s)
+  |R cmd| 0-1.5 m:    6 s, measured median radius 1.61 m, same sign as cmd 2 %
+  |R cmd| 1.5-2.5 m:    6 s, measured median radius 2.14 m, same sign as cmd 1 %
+  |R cmd| 2.5-5 m:    5 s, measured median radius 4.56 m, same sign as cmd 2 %
+  |R cmd| 5-20 m:   46 s, measured median radius 14.22 m, same sign as cmd 5 %
+
+drive_2026-11-14_130343_5.db3.zstd: 3498 cmd, 17411 imu, 175 s; mux (mode, max_angular): {('manual', 1.0): 875}
+FAIL turning >= 60 s
+ok   cmd + >= 15 s
+ok   cmd - >= 15 s
+ok   |corr| >= 0.6
+ok   gyro agrees with stereo-only VO
+turning 49 s (+22 / -27), lag 0.15 s, corr -0.980
+corr gyro vs stereo-only VO yaw rate 0.98
+INVALID: no conclusion
+
+drive_2026-11-14_130343_8.db3.zstd: 3340 cmd, 16642 imu, 167 s; mux (mode, max_angular): {('manual', 1.0): 835}
+ok   turning >= 60 s
+ok   cmd + >= 15 s
+ok   cmd - >= 15 s
+ok   |corr| >= 0.6
+ok   gyro agrees with stereo-only VO
+turning 67 s (+29 / -38), lag 0.15 s, corr -0.962
+corr gyro vs stereo-only VO yaw rate 0.96
+slope yaw_rate/cmd wz: -0.87;  vs the 1.5 m-clamped command: -0.91 (residual std 0.021 rad/s)
+  |R cmd| 2.5-5 m:    9 s, measured median radius 4.15 m, same sign as cmd 0 %
+  |R cmd| 5-20 m:   56 s, measured median radius 9.98 m, same sign as cmd 2 %
+
