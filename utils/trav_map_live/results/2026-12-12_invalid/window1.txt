@@ -1,0 +1,3 @@
+window 60 s; depth 14.0 Hz, pose 14.0 Hz, finite depth 88 %, camera moved 3.9 cm 3.94 deg, /cmd_vel 1200 messages
+INVALID: camera still (5 cm, 2 deg)
+last status: {'bad_poses': 0, 'cells': {'dynamic': 36, 'free': 573, 'slope': 56, 'step': 223}, 'depth_hz': 13.9, 'detail': '', 'dropped': 0, 'frame_id': 'odom', 'frames': 500, 'map_hz': 7.9, 'ms': 3.4, 'ms_max': 3.8, 'ok': True, 'points': 21664, 'pose_hz': 14.9, 'resets': 0}

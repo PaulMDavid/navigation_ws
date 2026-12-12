@@ -88,14 +88,23 @@ def stop():
     time.sleep(0.5)
 
 
+ROLL = float(os.environ.get('ROLL') or 0)                # m driven forward by hand before the goal
+
+
 def place(x, y, yaw):
     stop()
-    ctl(reset=[x, y, yaw])
+    ctl(reset=[x - ROLL * math.cos(yaw), y - ROLL * math.sin(yaw), yaw])
     S['trail'].clear()
     r = S['trav'].get('resets', 0)
-    if math.hypot(S['truth']['x'] - x, S['truth']['y'] - y) > 1.0:
+    if math.hypot(S['truth']['x'] - x, S['truth']['y'] - y) > 1.0 + ROLL:
         wait(lambda: S['trav']['resets'] > r, 5, 'map cleared after the pose jump')
     time.sleep(2.5)                                         # look around: a fresh map
+    for i in range(int(ROLL / 0.05 + 0.5)):                 # as if driven here by hand, at 0.25 m/s
+        d = ROLL - 0.05 * (i + 1)
+        ctl(reset=[x - d * math.cos(yaw), y - d * math.sin(yaw), yaw])
+        time.sleep(0.2)
+    if ROLL:
+        time.sleep(1.0)
 
 
 def moving():

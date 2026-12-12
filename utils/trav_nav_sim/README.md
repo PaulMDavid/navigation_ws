@@ -61,3 +61,17 @@ Negative control: with the old steering sign both goals fail and the rover runs 
 
 The fake rover's steering is fitted to `utils/steering_sign`, so this shows the chain is consistent with
 that measurement, not that the rover follows it. The sign itself still needs a check on the rover.
+
+## Blocking unseen ground (written before the run, 2026-12-12)
+
+**Question.** Is `NAV2_ALLOW_UNKNOWN=false` (plans only over ground the camera has seen) workable?
+Geometry, from the URDF and the live camera_info: the left camera is 0.47 m up and 0.31 m behind the front
+edge, so the floor is first seen 0.64 / 0.26 / 0.17 / 0.03 m ahead of the front edge at 1.7 / 15 / 20 / 30 deg
+pitch. The ground under the rover counts as free, the strip between is unseen at the start.
+
+**Prediction** (simulated camera pitched 15 deg).
+- A: from a standstill on a fresh map, `straight` and `around` fail with no plan and no motion.
+- B: after 1 m driven forward by hand (`ROLL=1.0`) the strip has been seen; `straight` passes.
+  `around` may fail, because ground behind the box is unseen until the rover is beside it.
+
+**Baseline**: the 2026-12-12 runs with `true`. **Repeats**: seeds 1-3. Validity as above.
