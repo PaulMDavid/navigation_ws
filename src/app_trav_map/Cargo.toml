@@ -1,0 +1,10 @@
+[package]
+name = "trav_map"
+version = "0.1.0"
+edition = "2021"
+description = "Robot-centric 2.5D height grid + traversability (step / slope / slope change) from stereo depth"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
