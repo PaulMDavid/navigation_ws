@@ -2,7 +2,7 @@
 # types as stages.yaml. Select with BRINGUP_STAGES=stages_trav.yaml (the compose default).
 #
 # cuVSLAM and the ZED driver are their own compose project (app_cuvslam/cuvslam.sh), so the
-# `pose` stage only checks them. Start them first, with the rover standing still.
+# `pose` stage only checks them. Start robot_state_publisher and then them first, rover standing still.
 
 stages:
   - name: preflight
@@ -13,10 +13,10 @@ stages:
 
   - name: robot_state_publisher
     title: Robot model (TF)
-    # check only: cuvslam.sh starts it, and NAV STOP must not take it away from a running cuVSLAM
+    # check only: start it before cuVSLAM. NAV STOP must not take it away from a running cuVSLAM
     timeout: 20
     checks:
-      - {type: topic_exists, topic: /robot_description, hint: "start app_cuvslam (./cuvslam.sh), it brings this up"}
+      - {type: topic_exists, topic: /robot_description, hint: "on orintwo: docker start app_robot_state_publisher_container"}
       - {type: tf, parent: chassis_link, child: zed2i_left_camera_frame_optical, static: true}
 
   - name: pose
