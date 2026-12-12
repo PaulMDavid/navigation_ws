@@ -214,6 +214,23 @@ def blind():
     return f'/cmd_vel zero after {t:.2f} s ({why}), then {r}'
 
 
+def lost():
+    """cuVSLAM stops publishing (its "diverged"), depth goes on"""
+    place(0, 20, 0)
+    go(6.0, 20.0, 0.0)
+    wait(moving, 20, 'rover starts')
+    time.sleep(2)
+    ctl(lost=True)
+    t = wait(lambda: S['out'] == (0.0, 0.0), 5, 'stop without pose')
+    time.sleep(6)
+    assert not moving(), 'moved without a pose'
+    why = S['mux'].get('nav_blocked')
+    ctl(lost=False)
+    clean()
+    assert t <= 1.5, f'stopped after {t:.2f} s'
+    return f'/cmd_vel zero after {t:.2f} s ({why})'
+
+
 def cancel():
     place(0, 20, 0)
     go(6.0, 20.0, 0.0)
@@ -227,7 +244,7 @@ def cancel():
     return f'/cmd_vel zero after {t:.2f} s'
 
 
-SCENARIOS = [colours, refuse, straight, around, person, blind, cancel]
+SCENARIOS = [colours, refuse, straight, around, person, blind, lost, cancel]
 
 
 def run():

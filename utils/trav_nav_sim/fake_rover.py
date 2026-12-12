@@ -34,7 +34,7 @@ class FakeRover(Node):
         self.x, self.y, self.yaw = REAR, 0.0, 0.0            # rear axle; chassis_link starts at the origin
         self.cmds = []                                       # (t, v, w)
         self.person = None                                   # (x, y)
-        self.blind = False
+        self.blind = self.lost = False                       # no depth / no pose
         self.ev = {'contact': [], 'reverse': 0, 'in_place': 0, 'min_gap': 99.0, 'dist': 0.0}
         u, v = np.meshgrid((np.arange(W) - W / 2 + 0.5) / F, (np.arange(H) - H / 2 + 0.5) / F)
         c, s = math.cos(PITCH), math.sin(PITCH)
@@ -68,10 +68,12 @@ class FakeRover(Node):
             self.person = None if p is None else (self.x + f * math.cos(self.yaw), self.y + f * math.sin(self.yaw))
         if 'blind' in c:
             self.blind = c['blind']
+        if 'lost' in c:
+            self.lost = c['lost']
         if 'reset' in c:
             x, y, self.yaw = c['reset']                       # pose of chassis_link
             self.x, self.y = x + REAR * math.cos(self.yaw), y + REAR * math.sin(self.yaw)
-            self.person, self.blind = None, False
+            self.person, self.blind, self.lost = None, False, False
             self.cmds.clear()
             self.ev = {'contact': [], 'reverse': 0, 'in_place': 0, 'min_gap': 99.0, 'dist': 0.0}
 
@@ -149,18 +151,21 @@ class FakeRover(Node):
         t.transform.translation.z = 0.395
         t.transform.rotation.z, t.transform.rotation.w = s, c
         z, o = self.render()
-        self.tf.sendTransform(t)
+        if not self.lost:
+            self.tf.sendTransform(t)
         od = Odometry()
         od.header, od.child_frame_id = t.header, 'chassis_link'
         od.pose.pose.position.x, od.pose.pose.position.y = t.transform.translation.x, t.transform.translation.y
         od.pose.pose.orientation = t.transform.rotation
         od.twist.twist.linear.x, od.twist.twist.angular.z = self.vw
-        self.odom.publish(od)
+        if not self.lost:
+            self.odom.publish(od)
         co = Odometry()
         co.header, co.child_frame_id = t.header, 'zed2i_left_camera_frame_optical'
         co.pose.pose.position.x, co.pose.pose.position.y, co.pose.pose.position.z = map(float, o)
         co.pose.pose.orientation = quat(yaw_optical(self.yaw))
-        self.cam_odom.publish(co)
+        if not self.lost:
+            self.cam_odom.publish(co)
         tr = String(data=json.dumps({'x': od.pose.pose.position.x, 'y': od.pose.pose.position.y, 'yaw': self.yaw,
                                      'v': self.vw[0], 'w': self.vw[1], **self.ev}))
         self.truth.publish(tr)

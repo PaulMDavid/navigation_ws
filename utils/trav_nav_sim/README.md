@@ -80,3 +80,10 @@ pitch. The ground under the rover counts as free, the strip between is unseen at
 scenarios. B: `straight` passes (error 0.32-0.33 m), `around` has no plan: a goal 9 m away lies beyond the 4 m the map
 sees. So blocking unseen ground works only for goals on ground already seen, after rolling forward by hand. A 25-30 deg
 camera pitch should shrink the strip at the start to 3-9 cm (geometry, not simulated); it doesn't help far goals.
+
+## Pose stops (`lost`, written before the run, 2026-12-12)
+
+cuVSLAM's new state `diverged` stops pose and TF while depth goes on. **Prediction:** `/cmd_vel` is zero within 1.5 s
+(trav_map gets no pose, `/trav_map/ok` goes false, the mux holds Nav2) and stays zero. 3 seeds.
+
+**Result: confirmed, 3 of 3:** zero after 1.05 / 1.19 / 1.25 s, reason `/trav_map/ok is false` (`results/2026-12-12_lost.txt`).
