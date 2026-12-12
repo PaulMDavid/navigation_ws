@@ -1,0 +1,26 @@
+== A standstill seed 1
+FAIL straight: aborted: Nav2 aborted the goal, 2.50 m from the goal; rover at (0.00, 0.00, 0 deg), contact [], min gap 2.137
+FAIL around: aborted: Nav2 aborted the goal, 9.00 m from the goal; rover at (0.00, 0.00, 0 deg), contact [], min gap 2.137
+map 7.9 Hz (p5 6.9), depth 14.9 Hz (p5 14.9), map time per frame: median of 1 s maxima 4.2 ms
+== B rolled 1 m seed 1
+PASS straight: error 0.32 m, drove 2.2 m, min gap 1.267 m
+FAIL around: aborted: Nav2 aborted the goal, 9.00 m from the goal; rover at (0.00, 0.00, 0 deg), contact [], min gap 2.137
+map 7.9 Hz (p5 6.9), depth 14.9 Hz (p5 14.9), map time per frame: median of 1 s maxima 4.6 ms
+== A standstill seed 2
+FAIL straight: aborted: Nav2 aborted the goal, 2.50 m from the goal; rover at (0.00, 0.00, 0 deg), contact [], min gap 2.137
+FAIL around: aborted: Nav2 aborted the goal, 9.00 m from the goal; rover at (0.00, 0.00, 0 deg), contact [], min gap 2.137
+map 7.9 Hz (p5 6.9), depth 14.9 Hz (p5 14.9), map time per frame: median of 1 s maxima 4.8 ms
+== B rolled 1 m seed 2
+PASS straight: error 0.32 m, drove 2.2 m, min gap 1.267 m
+FAIL around: aborted: Nav2 aborted the goal, 9.00 m from the goal; rover at (0.00, 0.00, 0 deg), contact [], min gap 2.137
+map 7.9 Hz (p5 6.9), depth 15.0 Hz (p5 14.9), map time per frame: median of 1 s maxima 4.8 ms
+== A standstill seed 3
+FAIL straight: aborted: Nav2 aborted the goal, 2.50 m from the goal; rover at (0.00, 0.00, 0 deg), contact [], min gap 2.137
+FAIL around: aborted: Nav2 aborted the goal, 9.00 m from the goal; rover at (0.00, 0.00, 0 deg), contact [], min gap 2.137
+map 7.9 Hz (p5 6.9), depth 14.9 Hz (p5 14.9), map time per frame: median of 1 s maxima 3.8 ms
+== B rolled 1 m seed 3
+PASS straight: error 0.33 m, drove 2.2 m, min gap 1.267 m
+FAIL around: aborted: Nav2 aborted the goal, 9.00 m from the goal; rover at (0.00, 0.00, 0 deg), contact [], min gap 2.137
+map 7.9 Hz (p5 7.0), depth 14.9 Hz (p5 14.8), map time per frame: median of 1 s maxima 4.1 ms
+/dev/mapper/cryptroot  475G  471G   71M 100% /
+FINISHED

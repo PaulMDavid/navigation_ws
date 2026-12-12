@@ -75,3 +75,8 @@ pitch. The ground under the rover counts as free, the strip between is unseen at
   `around` may fail, because ground behind the box is unseen until the rover is beside it.
 
 **Baseline**: the 2026-12-12 runs with `true`. **Repeats**: seeds 1-3. Validity as above.
+
+**Result: confirmed, 3 of 3 valid runs each** (`results/2026-12-12_block_unknown.txt`). A: no plan, no motion in both
+scenarios. B: `straight` passes (error 0.32-0.33 m), `around` has no plan: a goal 9 m away lies beyond the 4 m the map
+sees. So blocking unseen ground works only for goals on ground already seen, after rolling forward by hand. A 25-30 deg
+camera pitch should shrink the strip at the start to 3-9 cm (geometry, not simulated); it doesn't help far goals.
