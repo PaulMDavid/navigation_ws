@@ -20,6 +20,11 @@ rover within `teleop_timeout`. /cmd_vel is published at `rate` in every mode, an
 robot-side speed limits clamp everything an operator sends.
 /teleop/state reports the mode the robot is actually in, as JSON.
 
+Nav2 in autonomous: angular.z is multiplied by `nav_angular_sign` (robot_control turns
+right for a positive one, utils/steering_sign, #52), and, if `nav_gate_topic` is set,
+commands pass only while that std_msgs/Bool is true and newer than `nav_gate_timeout`.
+trav_map publishes it, so Nav2 can't drive on a map that is no longer being updated.
+
 Stick input (#37): /teleop/<source>/stick is a normalized Twist (linear.x = throttle,
 angular.z = steer, both in [-1, 1], steer + = left) and /teleop/<source>/gear picks the
 gear ("up", "down", "1".."4"). The gears, speed ramp and speed-dependent curvature
@@ -40,7 +45,7 @@ from nav_msgs.msg import Odometry
 from rcl_interfaces.msg import SetParametersResult
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 
 from phone_domain import phone_node
 from teleop_drive import DriveCore, DriveParams
@@ -70,6 +75,9 @@ class TeleopMux(Node):
         # (tuned for the gamepad), so rover_arming sets -1 there and +1 in crab mode.
         self.declare_parameter('angular_sign', 1.0)
         self.declare_parameter('nav_topic', '/cmd_vel_auto')
+        self.declare_parameter('nav_angular_sign', 1.0)
+        self.declare_parameter('nav_gate_topic', '')          # '' = no gate
+        self.declare_parameter('nav_gate_timeout', 1.0)
         self.declare_parameter('out_topic', '/cmd_vel')
         # stick input (#37), defaults as in teleop_drive.DriveParams
         d = DriveParams()
@@ -87,6 +95,7 @@ class TeleopMux(Node):
         self.teleop = {s: (None, Twist()) for s in SOURCES}  # source -> (receive time, msg)
         self.stick = {s: (None, Twist()) for s in SOURCES}   # source -> (receive time, msg)
         self.nav = (None, Twist())
+        self.gate = (None, False)                             # (receive time, ok)
         self.odom = (None, 0.0)                               # (receive time, twist.linear.x)
         self.out = Twist()
         # phone callbacks run in phone_node's thread; gear and ramp state are shared
@@ -104,6 +113,9 @@ class TeleopMux(Node):
         # best effort matches both reliable and best-effort publishers (bridges differ)
         self.create_subscription(Twist, self.get_parameter('nav_topic').value,
                                  self.on_nav, qos_profile_sensor_data)
+        self.gate_topic = self.get_parameter('nav_gate_topic').value
+        if self.gate_topic:
+            self.create_subscription(Bool, self.gate_topic, self.on_gate, qos_profile_sensor_data)
         for s in SOURCES:
             node_for[s].create_subscription(Twist, f'/teleop/{s}/cmd_vel',
                                             lambda m, s=s: self.on_teleop(s, m), qos_profile_sensor_data)
@@ -141,6 +153,19 @@ class TeleopMux(Node):
 
     def on_nav(self, msg):
         self.nav = (self.now(), msg)
+
+    def on_gate(self, msg):
+        self.gate = (self.now(), msg.data)
+
+    def gate_reason(self):
+        """Why Nav2's commands are held back, or None if they pass."""
+        if not self.gate_topic:
+            return None
+        stamp, good = self.gate
+        age = self.age(stamp)
+        if age is None or age >= self.get_parameter('nav_gate_timeout').value:
+            return f'no {self.gate_topic}'
+        return None if good else f'{self.gate_topic} is false'
 
     def on_teleop(self, source, msg):
         self.teleop[source] = (self.now(), msg)
@@ -227,8 +252,10 @@ class TeleopMux(Node):
                 if self.mode == 'autonomous':
                     stamp, cmd = self.nav
                     age = self.age(stamp)
-                    if age is not None and age < self.timeout('nav'):
-                        out = cmd
+                    if age is not None and age < self.timeout('nav') and self.gate_reason() is None:
+                        out.linear.x, out.linear.y = cmd.linear.x, cmd.linear.y
+                        out.angular.z = cmd.angular.z * (
+                            -1.0 if self.get_parameter('nav_angular_sign').value < 0 else 1.0)
         self.out = out
         self.pub.publish(out)
 
@@ -261,6 +288,7 @@ class TeleopMux(Node):
             'source': self.source,
             'teleop_age': {s: rounded(self.age(self.teleop[s][0])) for s in SOURCES},
             'nav_age': rounded(self.age(self.nav[0])),
+            'nav_blocked': self.gate_reason(),
             'teleop_timeout': self.timeout('teleop'),
             'max_linear': max_lin,
             'max_angular': max_ang,

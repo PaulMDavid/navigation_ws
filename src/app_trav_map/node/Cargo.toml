@@ -1,0 +1,14 @@
+[package]
+name = "trav_map_node"
+version = "0.1.0"
+edition = "2021"
+description = "ROS 2 node around trav_map: ZED depth + cuVSLAM camera pose -> OccupancyGrid for Nav2 and the phone"
+
+[dependencies]
+trav_map = { path = ".." }
+r2r = "0.9"
+futures = "0.3"
+serde_json = "1"
+
+[profile.release]
+opt-level = 3

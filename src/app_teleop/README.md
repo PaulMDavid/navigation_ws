@@ -68,6 +68,10 @@ The phone app (1.7+) sends a normalized stick instead of a `Twist` in m/s:
   STOP and source change also put the gear back to 1; so does boot.
 - For each source the newer of `stick` and `cmd_vel` wins, so the ground PC's plain Twist
   still works.
+- `nav_angular_sign` (-1): the same for Nav2's commands, independent of the steering mode, because
+  robot_control's autonomous input turns right for a positive `angular.z` (measured; in crab inferred from its code)
+  (`utils/steering_sign`; #52). `nav_gate_topic` (`/trav_map/ok`): Nav2's commands are zero unless this
+  Bool is true and younger than `nav_gate_timeout`; `nav_blocked` in `/teleop/state` gives the reason.
 - `angular_sign`: robot_control's Ackermann-only mode negates `angular.z`, so
   `rover_arming` sets −1 there and +1 in crab (alongside `max_angular` 1.0 / 0.1).
 
@@ -172,6 +176,15 @@ Parameters: `rover_arming` in [`config/teleop.yaml`](config/teleop.yaml). Tests:
   spoof.
 
 ## Autonav relay (nav_relay)
+
+> **2026-12-12: traversability map instead of the SLAM map** (`map_style: trav` in `config/teleop.yaml`).
+> Where this section says map / `/rtabmap/map` / grey PNG, it describes `map_style: trinary`. With `trav`:
+> the map is `/trav_map/grid` as an **RGB** PNG, cropped to the known cells (so `origin`, `width` and
+> `height` change while driving), at most 2 Hz; `frame_id` is `odom`; meta has `"style": "trav"` and
+> `values` = class name → [r, g, b] (colours: `app_trav_map/README.md`). A goal on a blocked cell is
+> refused (`goal refused: a step (red) there`). The goal sent to Nav2 is shifted by `nav_base_frame`
+> (rear axle), so `chassis_link` ends up where the phone tapped. The plan of a running goal stays in
+> the state however old it is. `/teleop/nav/state` has `nav_blocked`: why teleop_mux holds Nav2, or null.
 
 > ⚠️ **Untested on hardware.** Only the unit and loopback-DDS tests in
 > `utils/nav_relay` have run, against fake SLAM / Nav2 / bringup manager (checklist

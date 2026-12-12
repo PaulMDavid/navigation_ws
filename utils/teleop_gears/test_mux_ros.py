@@ -16,7 +16,7 @@ from rcl_interfaces.srv import SetParameters
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 
 PHONE = int(os.environ.get('TELEOP_PHONE_DOMAIN', '51'))
 fails = []
@@ -106,6 +106,37 @@ check('deadman: stick stops -> zero', last['cmd'].linear.x == 0.0 and last['cmd'
 send(mode_pub, 'stop')
 spin(0.5)
 check('stop resets gear to 1', last['state'].get('gear') == 1, str(last['state'].get('gear')))
+
+# Nav2 path: sign (#52) and the map gate (teleop.yaml: nav_angular_sign -1, nav_gate_topic /trav_map/ok)
+nav_pub = main.create_publisher(Twist, '/cmd_vel_auto', 10)
+gate_pub = main.create_publisher(Bool, '/trav_map/ok', 10)
+
+
+def nav(secs, gate):
+    t = Twist()
+    t.linear.x, t.angular.z = 0.3, 0.1
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        nav_pub.publish(t)
+        if gate is not None:
+            gate_pub.publish(Bool(data=gate))
+        spin(0.05)
+
+
+def out():
+    return round(last['cmd'].linear.x, 3), round(last['cmd'].angular.z, 3)
+
+
+send(mode_pub, 'autonomous')
+nav(1.0, None)
+check('Nav2 held without /trav_map/ok', out() == (0.0, 0.0), f'{out()} {last["state"].get("nav_blocked")}')
+nav(1.0, True)
+check('map live: Nav2 passes, angular.z negated', out() == (0.3, -0.1), str(out()))
+nav(0.5, False)
+check('map not ok: held', out() == (0.0, 0.0), f'{out()} {last["state"].get("nav_blocked")}')
+nav(0.5, True)
+nav(1.6, None)
+check('map node gone: held after the timeout', out() == (0.0, 0.0), f'{out()} {last["state"].get("nav_blocked")}')
 
 print('ALL PASS' if not fails else f'FAILED: {fails}')
 sys.exit(1 if fails else 0)

@@ -1,0 +1,34 @@
+<!--
+  Ackermann rover on /trav_map/grid. Plans once per goal and again only when the path gets
+  blocked (checked at 1 Hz) or the goal changes: replanning every second makes a forward-only
+  planner ask for a full circle when the rover is slightly off just before the goal.
+  No spin, no backup: the rover can't turn in place in Ackermann-only and sees nothing behind it.
+  Recovery = wait 2 s (a person walks on) and plan again, at most 6 times per goal.
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="6" name="NavigateRecovery">
+      <Sequence name="PlanThenDrive">
+        <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+        <PipelineSequence name="DriveAndCheck">
+          <RateController hz="1.0">
+            <Fallback>
+              <ReactiveSequence>
+                <Inverter>
+                  <GlobalUpdatedGoal/>
+                </Inverter>
+                <IsPathValid path="{path}"/>
+              </ReactiveSequence>
+              <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+            </Fallback>
+          </RateController>
+          <FollowPath path="{path}" controller_id="FollowPath"/>
+        </PipelineSequence>
+      </Sequence>
+      <ReactiveFallback name="RecoveryFallback">
+        <GoalUpdated/>
+        <Wait wait_duration="2"/>
+      </ReactiveFallback>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>

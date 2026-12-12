@@ -18,6 +18,8 @@
 //! No dependencies; everything is O(cells x window) per evaluation (~0.5 M ops at the defaults).
 
 pub mod footprint;
+pub mod geom;
+pub mod mosaic;
 
 use std::time::Instant;
 
@@ -129,6 +131,9 @@ pub struct TravMap {
     slope: Vec<f32>,
     class: Vec<Cell>,
     scratch: Vec<f32>,
+    /// world cells forgotten since the last `integrate` because the object there is gone (seen
+    /// through, or a dynamic cell timed out), as opposed to cells that are just old
+    forgotten: Vec<(i32, i32)>,
     pub timing: Timing,
 }
 
@@ -158,6 +163,7 @@ impl TravMap {
             slope: vec![f32::NAN; nn],
             class: vec![Cell::Unknown; nn],
             scratch: vec![0.0; nn],
+            forgotten: Vec::new(),
             timing: Timing::default(),
             p,
         }
@@ -172,6 +178,14 @@ impl TravMap {
     /// map-frame (x, y) of the window's lower-left corner
     pub fn window_origin(&self) -> (f32, f32) {
         (self.wx0 as f32 * self.p.res, self.wy0 as f32 * self.p.res)
+    }
+    /// world index of the window's lower-left cell
+    pub fn window_cell(&self) -> (i32, i32) {
+        (self.wx0, self.wy0)
+    }
+    /// world cells whose object is known to be gone (see `forgotten`)
+    pub fn forgotten(&self) -> &[(i32, i32)] {
+        &self.forgotten
     }
     pub fn classes(&self) -> &[Cell] {
         &self.class
@@ -200,6 +214,7 @@ impl TravMap {
         self.wx0 = fdiv(rx, self.p.res) - n / 2;
         self.wy0 = fdiv(ry, self.p.res) - n / 2;
         self.touched.clear();
+        self.forgotten.clear();
         for &[x, y, z] in pts {
             let (cx, cy) = (fdiv(x, self.p.res), fdiv(y, self.p.res));
             if cx < self.wx0 || cx >= self.wx0 + n || cy < self.wy0 || cy >= self.wy0 + n {
@@ -278,6 +293,7 @@ impl TravMap {
                             st.kx = i32::MIN; // forget the cell; it refills from the next points
                             st.dynamic = false;
                             st.seen_through = 0;
+                            self.forgotten.push((cx, cy));
                             cleared += 1;
                         }
                     }
@@ -393,6 +409,7 @@ impl TravMap {
                             // moving object without fresh points: forget the cell (its lowest point
                             // may be the object too), it refills from the next points
                             st.kx = i32::MIN;
+                            self.forgotten.push((self.wx0 + c as i32, self.wy0 + (n - 1 - r) as i32));
                             self.step[i] = f32::NAN;
                             Cell::Unknown
                         } else if st.dynamic {

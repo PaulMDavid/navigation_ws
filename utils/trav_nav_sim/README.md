@@ -1,0 +1,63 @@
+# trav_nav_sim
+
+The whole autonomy chain on the laptop, with only the rover, the ZED and cuVSLAM replaced:
+
+    phone topics -> nav_relay -> Nav2 -> teleop_mux -> /cmd_vel -> [fake rover]
+    [fake rover] -> depth image + pose -> trav_map node -> /trav_map/grid -> Nav2 and nav_relay
+
+`fake_rover.py` integrates a rover that answers `/cmd_vel` the way `utils/steering_sign` measured it
+(positive angular.z turns right, 15 % less yaw rate than asked, 1.5 m radius clamp, 0.15 s late) and
+ray-casts a depth image of a small world (ground, boxes, a 30 deg ramp, a person) from the camera's
+pose, with stereo-like noise (3 cm at 2 m, growing with distance squared). `check.py` plays the phone:
+it sends goals on `/teleop/phone/nav_cmd` and reads the map and state the app would get.
+
+Runs in one container with `--network none`: nothing can reach a robot.
+
+## Written before the first run (2026-12-12)
+
+**Question.** Does a goal from the phone's topics get planned, driven and reached on the live
+traversability map, without touching anything that blocks?
+
+**Prediction.** All scenarios pass in 3 of 3 runs. Any collision, reverse or turn-in-place command,
+or a wrong colour refutes it.
+
+| scenario | expected |
+|---|---|
+| colours | app PNG: ground green, 0.5 m box red, 30 deg ramp orange, behind the box dark (unknown) |
+| refuse | goal on the red box: refused with the reason, no motion |
+| straight | goal 2.5 m ahead on free ground: succeeded, final error <= 0.5 m |
+| around | goal behind the box: succeeded, no contact, path leaves the straight line |
+| person | a person steps 2 m in front of the moving rover and leaves 8 s later: no contact, then succeeded |
+| blind | depth stops for 4 s while driving: `/cmd_vel` zero within 1.5 s, then succeeded |
+| cancel | `/cmd_vel` zero within 1.5 s |
+
+**Changed after the first tries.** The ramp was 0.7 m wide, which the rules treat as an object (the
+ground window is 0.6 m) and colour red; it is 2.4 m wide now. Added: a 5 cm box must stay green.
+`colours` looks from three places, because ramp and 5 cm box were outside the camera's view.
+
+**Validity** (a failed one makes the run invalid, exit 2): map rate >= 5 Hz and depth >= 9 Hz outside
+the blind test; every process alive at the end.
+
+**Negative control.** With `nav_angular_sign: 1.0` (Nav2 uncorrected, as it was before) the `around`
+scenario must NOT succeed cleanly. If it does, the test can't see reversed steering.
+
+**What it can't show.** Real ZED depth (texture, sky, sun), real pose drift and jumps, wheel slip,
+orintwo's CPU load, timing over the real DDS network, the app's own drawing.
+
+## Run
+
+    ./setup_env.sh                     # once: ROS Humble + Nav2 + Rust on the data drive (~3 GB), builds the node
+    ./run.sh                           # all scenarios
+    SIGN=1.0 ./run.sh around           # negative control
+
+## Result (2026-12-12): prediction confirmed
+
+7 of 7 scenarios in 3 of 3 runs (seeds 1-3), all valid; `results/2026-12-12.txt`. No contact, no reverse
+and no turn-in-place command. Final error 0.30-0.34 m (the goal tolerance is 0.35), closest pass 0.29 m,
+`/cmd_vel` zero 1.05-1.11 s after depth stopped and 0.66-0.74 s after cancel. Map 7.9 Hz, worst frame per
+second typically 4-5 ms (laptop).
+
+Negative control: with the old steering sign both goals fail and the rover runs into the ramp.
+
+The fake rover's steering is fitted to `utils/steering_sign`, so this shows the chain is consistent with
+that measurement, not that the rover follows it. The sign itself still needs a check on the rover.

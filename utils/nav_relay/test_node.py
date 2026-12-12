@@ -165,8 +165,12 @@ class Probe:
 def stack():
     env = dict(os.environ, TELEOP_SOURCE='phone')
     params = ['--ros-args', '--params-file', f'{APP}/config/teleop.yaml']
-    procs = [subprocess.Popen(['python3', f'{APP}/{n}.py', *params], env=env)
-             for n in ('teleop_mux', 'nav_relay')]
+    # teleop.yaml is set for the traversability map; this test is about the SLAM map (the trav
+    # side runs end to end in utils/trav_nav_sim)
+    slam = [a for kv in ('map_topic:=/rtabmap/map', 'map_style:=trinary', 'map_frame:=map', 'nav_base_frame:=""',
+                         'map_max_rate:=0.5') for a in ('-p', kv)]
+    procs = [subprocess.Popen(['python3', f'{APP}/teleop_mux.py', *params], env=env),
+             subprocess.Popen(['python3', f'{APP}/nav_relay.py', *params, *slam], env=env)]
     fctx = rclpy.Context()
     rclpy.init(context=fctx, domain_id=MAIN)
     fakes = Fakes(fctx)
@@ -223,7 +227,7 @@ def test_state_both_domains_and_rate(stack):
     s = phone.state
     assert set(s) == {'stamp', 'frame_id', 'pose', 'pose_error', 'nav2_ready', 'status', 'reason', 'goal',
                       'distance_remaining', 'eta', 'navigation_time', 'recoveries', 'plan', 'plan_age',
-                      'bringup', 'bringup_reply', 'last_cmd', 'last_cmd_age', 'rejected'}
+                      'bringup', 'bringup_reply', 'last_cmd', 'last_cmd_age', 'rejected', 'nav_blocked'}
     assert s['frame_id'] == 'map' and s['status'] == 'idle' and s['goal'] is None and s['nav2_ready']
 
 

@@ -149,3 +149,40 @@ def test_compact_bringup_drops_logs():
         'message': 'TF map → chassis_link: missing',
         'checks': [{'label': 'TF', 'ok': False, 'value': 'missing', 'hint': 'h'}]}]}
     json.dumps(c)
+
+
+# ---- traversability map (map_style trav) ------------------------------------
+
+def test_colour_grid_crop_colours_and_origin():
+    g = np.full((100, 100), -1, np.int8)
+    g[40:50, 30:60] = 0                                   # rows = y, cols = x
+    g[42, 35], g[43, 40], g[44, 45] = 50, 75, 100
+    img, f, c0, r0 = core.colour_grid(g.ravel(), 100, 100, 1000, margin=5)
+    assert (f, c0, r0, img.shape) == (1, 25, 35, (20, 40, 3))
+    at = lambda x, y: tuple(img[img.shape[0] - 1 - (y - r0), x - c0])  # noqa: E731
+    rgb = {name: c for _, name, c in core.TRAV}
+    assert at(35, 42) == rgb['slope'] and at(40, 43) == rgb['moving'] and at(45, 44) == rgb['step']
+    assert at(50, 45) == rgb['free'] and at(27, 36) == rgb['unknown']
+    back = cv2.imdecode(np.frombuffer(core.encode_png(img), np.uint8), cv2.IMREAD_COLOR)[:, :, ::-1]
+    assert (back == img).all()                            # RGB survives the PNG
+
+
+def test_colour_grid_worst_class_wins_and_unseen_map():
+    g = np.zeros((4, 4), np.int8)
+    g[0, 0], g[0, 1], g[2, 2] = 50, 100, -1
+    img, f, _, _ = core.colour_grid(g.ravel(), 4, 4, 2, margin=0)
+    rgb = {name: c for _, name, c in core.TRAV}
+    assert f == 2 and tuple(img[1, 0]) == rgb['step'] and tuple(img[0, 1]) == rgb['free']
+    assert core.colour_grid(np.full(16, -1, np.int8), 4, 4, 2) is None
+
+
+def test_colour_grid_unexpected_value_is_not_free():
+    img, *_ = core.colour_grid(np.array([0, 37], np.int8), 2, 1, 10, margin=0)
+    assert tuple(img[0, 1]) == core.TRAV[-1][2]
+
+
+def test_cell_value():
+    g = np.arange(6, dtype=np.int8)                       # 3 wide, 2 high
+    assert core.cell_value(g, 3, 2, 0.5, (-1.0, 2.0), -0.9, 2.6) == 3
+    assert core.cell_value(g, 3, 2, 0.5, (-1.0, 2.0), 0.6, 2.1) is None
+    assert core.cell_value(g, 3, 2, 0.5, (-1.0, 2.0), -1.1, 2.1) is None
