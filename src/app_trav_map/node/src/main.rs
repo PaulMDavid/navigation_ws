@@ -7,11 +7,15 @@
 //!      /trav_map/ok      std_msgs/Bool, 5 Hz: true only while fresh depth and poses become map.
 //!                        teleop_mux lets Nav2 drive only while this is true and fresh
 //!      /trav_map/status  std_msgs/String JSON, 1 Hz
+//! srv  /trav_map/mark_free_ahead  std_srvs/Trigger: the operator vouches for a channel straight ahead (the
+//!                        strip the camera can't see from a standstill): body width from the rear wheels,
+//!                        widening ahead until it meets camera ground. Only unknown cells turn free; never past
+//!                        an obstacle. Refused without a fresh map. Not permanent: later frames overwrite it.
 //!
 //! Parameters and their meaning: config/trav_map.yaml. The rules are in the trav_map crate.
 
 use futures::{executor::LocalPool, stream::StreamExt, task::LocalSpawnExt};
-use r2r::{nav_msgs::msg as nav, sensor_msgs::msg as sensor, std_msgs::msg as std_msgs, ParameterValue, QosProfile};
+use r2r::{nav_msgs::msg as nav, sensor_msgs::msg as sensor, std_msgs::msg as std_msgs, std_srvs::srv::Trigger, ParameterValue, QosProfile};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -61,6 +65,7 @@ const KNOWN: &[&str] = &[
     "depth_topic", "camera_info_topic", "pose_topic", "max_rate", "grid_rate", "min_range", "max_range", "stride",
     "max_above_cam", "min_points", "map_size_m", "max_pose_gap", "ok_timeout", "jump_dist", "jump_speed", "jump_angle",
     "step_max_m", "slope_max_deg", "dslope_max_deg_per_m", "bump_min_dz_m", "min_pts_cell", "keep_s", "dyn_ttl_s",
+    "free_back_m", "free_ahead_m", "free_half_start_m", "free_half_end_m",
 ];
 
 #[derive(Default)]
@@ -84,6 +89,11 @@ struct Cfg {
     jump_dist: f64,
     jump_speed: f64,
     jump_angle: f64,
+    /// mark_free_ahead channel, from the camera along its heading
+    free_back: f32,
+    free_ahead: f32,
+    free_half_start: f32,
+    free_half_end: f32,
 }
 
 struct Mapper {
@@ -98,6 +108,8 @@ struct Mapper {
     frames: u64,
     dropped: u64,
     resets: u64,
+    /// cells made free by mark_free_ahead
+    marked: u64,
     ms: f64,
     ms_max: f64,
     points: usize,
@@ -109,7 +121,7 @@ impl Mapper {
     fn new(cfg: Cfg, p: Params, mosaic_cells: usize) -> Self {
         Self {
             cfg, map: TravMap::new(p), mosaic: Mosaic::new(mosaic_cells), pts: Vec::with_capacity(40_000), last: None,
-            last_ok: None, detail: "no frame yet".into(), frames: 0, dropped: 0, resets: 0, ms: 0.0, ms_max: 0.0,
+            last_ok: None, detail: "no frame yet".into(), frames: 0, dropped: 0, resets: 0, marked: 0, ms: 0.0, ms_max: 0.0,
             points: 0, stamp: Default::default(), dirty: false,
         }
     }
@@ -192,6 +204,43 @@ impl Mapper {
         self.last_ok.is_some_and(|t| t.elapsed().as_secs_f64() < self.cfg.ok_timeout)
     }
 
+    /// mark_free_ahead: (success, message)
+    fn mark_free_ahead(&mut self) -> (bool, String) {
+        if !self.ok() {
+            let why = if self.detail.is_empty() { "no fresh frame" } else { &self.detail };
+            return (false, format!("refused: map not live ({why})"));
+        }
+        let Some(p) = self.last else { return (false, "refused: no pose yet".into()) };
+        // heading = the optical axis (camera z) projected on the ground plane
+        let rot = quat_to_m3(p.q);
+        let (fx, fy) = (rot[0][2], rot[1][2]);
+        if fx.hypot(fy) < 0.2 {
+            return (false, "refused: camera looks almost straight up or down, no heading".into());
+        }
+        let heading = fy.atan2(fx);
+        let c = &self.cfg;
+        let res = self.map.params().res;
+        let (x, y) = (p.p[0] as f32, p.p[1] as f32);
+        match self.mosaic.mark_free(res, x, y, heading, c.free_back, c.free_ahead, c.free_half_start, c.free_half_end) {
+            None => (false, "refused: no map yet".into()),
+            Some((made, joined, lines)) => {
+                self.dirty = true;
+                self.marked += made as u64;
+                let reach = if joined * 2 >= lines {
+                    "meets camera ground".to_string()
+                } else {
+                    format!("meets camera ground on {} % of its width only", 100 * joined / lines.max(1))
+                };
+                let msg = format!(
+                    "{:.1} m2 marked free, channel straight ahead up to {:.1} m past the camera, {reach}",
+                    made as f32 * res * res, c.free_ahead
+                );
+                println!("trav_map: {msg}");
+                (true, msg)
+            }
+        }
+    }
+
     fn grid(&self, frame: &str) -> nav::OccupancyGrid {
         let res = self.map.params().res;
         let (ox, oy) = self.mosaic.origin_cell();
@@ -234,7 +283,16 @@ fn main() -> Res<()> {
         jump_dist: pr.f("jump_dist", 0.3)?,
         jump_speed: pr.f("jump_speed", 1.5)?,
         jump_angle: pr.f("jump_angle", 30.0)?,
+        free_back: pr.f("free_back_m", 1.3)? as f32,
+        free_ahead: pr.f("free_ahead_m", 1.5)? as f32,
+        free_half_start: pr.f("free_half_start_m", 0.45)? as f32,
+        free_half_end: pr.f("free_half_end_m", 1.0)? as f32,
     };
+    if cfg.free_back < 0.0 || cfg.free_ahead < 0.0 || cfg.free_ahead.max(cfg.free_back) > 4.0
+        || cfg.free_half_start <= 0.0 || cfg.free_half_end < cfg.free_half_start || cfg.free_half_end > 3.0
+    {
+        return Err("free_back_m, free_ahead_m must be 0..4 m, 0 < free_half_start_m <= free_half_end_m <= 3 m".into());
+    }
     let d = Params::default();
     let p = Params {
         step_max_m: pr.f("step_max_m", d.step_max_m as f64)? as f32,
@@ -266,6 +324,8 @@ fn main() -> Res<()> {
     let grid_pub = node.create_publisher::<nav::OccupancyGrid>("/trav_map/grid", latched)?;
     let ok_pub = node.create_publisher::<std_msgs::Bool>("/trav_map/ok", QosProfile::default().keep_last(5))?;
     let status_pub = node.create_publisher::<std_msgs::String>("/trav_map/status", QosProfile::default().keep_last(5))?;
+    let mut mark_srv = node.create_service::<Trigger::Service>("/trav_map/mark_free_ahead", QosProfile::default())?;
+    let mark_reqs = Rc::new(RefCell::new(Vec::new()));
 
     let inbox = Rc::new(RefCell::new(Inbox::default()));
     let mut pool = LocalPool::new();
@@ -312,6 +372,13 @@ fn main() -> Res<()> {
         }
     })?;
 
+    let r = mark_reqs.clone();
+    sp.spawn_local(async move {
+        while let Some(req) = mark_srv.next().await {
+            r.borrow_mut().push(req);
+        }
+    })?;
+
     let mut m = Mapper::new(cfg, p, cells);
     let start = Instant::now();
     let (mut t_grid, mut t_ok, mut t_status) = (start, start, start);
@@ -355,6 +422,16 @@ fn main() -> Res<()> {
             }
         }
 
+        for req in mark_reqs.borrow_mut().drain(..) {
+            let (success, message) = m.mark_free_ahead();
+            if !success {
+                eprintln!("trav_map: mark_free_ahead {message}");
+            }
+            if let Err(e) = req.respond(Trigger::Response { success, message }) {
+                eprintln!("trav_map: mark_free_ahead reply failed: {e}");
+            }
+        }
+
         let now = Instant::now();
         if m.dirty && now - t_grid >= m.cfg.grid_period {
             t_grid = now;
@@ -382,7 +459,7 @@ fn main() -> Res<()> {
                 "ok": m.ok(), "detail": detail, "frame_id": b.frame,
                 "map_hz": round((m.frames - f0) as f64 / dt), "depth_hz": round((b.n_depth - d0) as f64 / dt),
                 "pose_hz": round((b.n_pose - p0) as f64 / dt), "ms": round(m.ms), "ms_max": round(m.ms_max),
-                "points": m.points, "frames": m.frames, "dropped": m.dropped, "resets": m.resets, "bad_poses": b.bad_pose,
+                "points": m.points, "frames": m.frames, "dropped": m.dropped, "resets": m.resets, "marked_free": m.marked, "bad_poses": b.bad_pose,
                 "cells": {"free": free, "slope": slope, "dynamic": dynamic, "step": step},
             });
             (f0, d0, p0, m.ms_max) = (m.frames, b.n_depth, b.n_pose, 0.0);

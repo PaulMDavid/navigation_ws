@@ -8,7 +8,7 @@ import numpy as np
 
 # PNG grey values, as map_server writes trinary maps (and RViz shows them)
 FREE, OCCUPIED, UNKNOWN = 254, 0, 205
-NAV_COMMANDS = ('goal', 'cancel', 'bringup_go', 'bringup_stop')
+NAV_COMMANDS = ('goal', 'cancel', 'bringup_go', 'bringup_stop', 'mark_free')
 
 
 def parse_cmd(text):

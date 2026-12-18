@@ -28,3 +28,12 @@ trav_map:
     jump_dist: 0.3           # [A] m + jump_speed * dt: more than this = pose jump, the map is cleared
     jump_speed: 1.5          # m/s
     jump_angle: 30.0         # deg (x (1 + dt)); same for rotation
+    # /trav_map/mark_free_ahead (phone: Autonav FREE AHEAD): a channel straight ahead the operator vouches for,
+    # measured from the left camera along its heading. Body width from the rear wheels to the camera, then
+    # widening; each line stops at the first cell the camera has classified, so it joins camera ground and never
+    # reaches past an obstacle. Only unknown cells turn green; frames seen later overwrite them.
+    # Camera: 0.31 m behind the front edge; rover 1.32 m long, 0.72 m wide (URDF wheelbase + wheels).
+    free_back_m: 1.3         # [A] behind the camera: the body to the rear wheels + margin
+    free_ahead_m: 1.5        # [A] max reach past the camera (~1.2 m past the front edge); floor is first seen 0.03-0.64 m past it
+    free_half_start_m: 0.45  # [A] half width along the body (0.36 + margin)
+    free_half_end_m: 1.0     # [A] half width at free_ahead_m: room for Nav2 to start turning

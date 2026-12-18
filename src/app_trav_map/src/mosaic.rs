@@ -109,6 +109,50 @@ impl Mosaic {
         }
     }
 
+    /// The operator vouches for a channel straight ahead (the strip a standing rover's camera can't see):
+    /// it starts `back` m behind (x, y) at `half_start` m to each side, keeps that width up to (x, y), then
+    /// widens linearly to `half_end` at `ahead` m along `heading` (rad, map frame). Each line along the
+    /// channel turns unknown cells free and stops at the first cell the camera has classified ahead of
+    /// (x, y), so the channel ends where camera ground starts and never reaches past an obstacle. Not
+    /// kept apart from camera data: later frames overwrite these cells like any other.
+    /// Returns (cells made free, lines that reached known ground, lines), or None before the first frame.
+    #[allow(clippy::too_many_arguments)]
+    pub fn mark_free(&mut self, res: f32, x: f32, y: f32, heading: f32, back: f32, ahead: f32, half_start: f32, half_end: f32) -> Option<(usize, usize, usize)> {
+        if !self.started {
+            return None;
+        }
+        let (c, s) = (heading.cos(), heading.sin());
+        let mut lines = 0;
+        let step = res * 0.5;
+        let half_max = half_start.max(half_end);
+        let (mut made, mut joined) = (0, 0);
+        let mut mine = std::collections::HashSet::new(); // cells this call made free
+        let mut across = -half_max;
+        while across <= half_max + 1e-6 {
+            lines += 1;
+            let mut along = -back;
+            while along <= ahead + 1e-6 {
+                let half = if along <= 0.0 || ahead <= 0.0 { half_start } else { half_start + (half_end - half_start) * along / ahead };
+                if across.abs() <= half {
+                    let (px, py) = (x + along * c - across * s, y + along * s + across * c);
+                    let Some(i) = self.at((px / res).floor() as i32, (py / res).floor() as i32) else { break };
+                    if self.data[i] == UNKNOWN {
+                        self.data[i] = FREE;
+                        mine.insert(i);
+                        made += 1;
+                    } else if along > 0.0 && !mine.contains(&i) {
+                        // camera ground (free or not), or a channel marked before: the line ends here
+                        joined += 1;
+                        break;
+                    } // under the body, seen cells keep their class and the line goes on
+                }
+                along += step;
+            }
+            across += step;
+        }
+        Some((made, joined, lines))
+    }
+
     /// cells per value: free, slope, dynamic, step
     pub fn counts(&self) -> [usize; 4] {
         let mut n = [0; 4];
@@ -165,6 +209,44 @@ mod tests {
         }
         assert_ne!(m.origin_cell(), o, "8 m away the window no longer fits: recentred");
         assert_eq!((get(&m, 1.0, 0.5), get(&m, 8.0, 0.5)), (STEP, FREE));
+    }
+
+    /// the channel: body width behind the rover, widening ahead, filling only unknown cells, ending at
+    /// camera ground and never past an obstacle; the camera overwrites it later
+    #[test]
+    fn mark_free_channel() {
+        let mut t = TravMap::new(Params::default());
+        let mut m = Mosaic::new(400);
+        assert_eq!(m.mark_free(0.05, 0.0, 0.0, 0.0, 1.0, 2.0, 0.4, 1.0), None, "no grid before the first frame");
+        // camera ground: x 1.5..3.0, a box at (1.6, 0.6)
+        t.integrate(&patch(1.5, 3.0, Some((1.6, 0.6))), 0.0, 0.0);
+        t.evaluate();
+        m.update(&t);
+        assert_eq!((get(&m, 1.0, 0.0), get(&m, 1.6, 0.6), get(&m, 1.8, 0.6)), (UNKNOWN, STEP, FREE));
+
+        let (made, joined, lines) = m.mark_free(0.05, 0.0, 0.0, 0.0, 1.0, 2.0, 0.4, 1.0).unwrap();
+        assert!(made > 0 && joined > 0 && joined <= lines);
+        // body width behind, widening ahead
+        assert_eq!((get(&m, -0.9, 0.35), get(&m, -0.9, 0.45), get(&m, 1.2, 0.75), get(&m, 0.2, 0.75)), (FREE, UNKNOWN, FREE, UNKNOWN));
+        // nothing past the channel's end or behind its start
+        assert_eq!((get(&m, -1.1, 0.0), get(&m, 0.0, 1.2)), (UNKNOWN, UNKNOWN));
+        // camera classes stay: box red, seen ground untouched
+        assert_eq!(get(&m, 1.6, 0.6), STEP);
+        // an unknown hole behind the box (camera ground was cleared there) is not reached
+        let mut m2 = Mosaic::new(400);
+        t.integrate(&patch(1.5, 3.0, Some((1.6, 0.0))), 0.0, 0.0);
+        t.evaluate();
+        m2.update(&t);
+        let i = m2.at((1.85f32 / 0.05).floor() as i32, 0).unwrap();
+        m2.data[i] = UNKNOWN; // pretend the camera never saw (1.85, 0.0), behind the box
+        m2.mark_free(0.05, 0.0, 0.0, 0.0, 1.0, 2.0, 0.4, 1.0).unwrap();
+        assert_eq!((get(&m2, 1.0, 0.0), get(&m2, 1.85, 0.0)), (FREE, UNKNOWN));
+
+        // the camera now sees a box inside the channel: the box wins
+        t.integrate(&patch(-1.5, 1.5, Some((1.0, 0.0))), 0.0, 0.0);
+        t.evaluate();
+        m.update(&t);
+        assert_eq!(get(&m, 1.0, 0.0), STEP);
     }
 
     /// a person that left is erased from the mosaic, an old static box is not

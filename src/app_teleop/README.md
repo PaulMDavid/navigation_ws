@@ -231,12 +231,13 @@ One JSON object per message:
 | `{"cmd": "cancel"}` | cancels the goal this relay sent (also while Nav2 has not accepted it yet). |
 | `{"cmd": "bringup_go"}` | calls `/bringup/go` |
 | `{"cmd": "bringup_stop"}` | calls `/bringup/stop` |
+| `{"cmd": "mark_free"}` | calls trav_map's `/trav_map/mark_free_ahead` (`std_srvs/Trigger`, parameter `mark_free_service`): the unseen channel straight ahead of the rover counts as free until the camera sees it (`app_trav_map/README.md`, "FREE AHEAD"). Refused while a goal runs. The app's FREE AHEAD button. |
 
 - `cmd` is case-insensitive. `x`, `y`, `yaw` must be finite JSON numbers (not strings,
   not booleans); all three are required.
 - **Accepted only while teleop_mux's active source is `phone`** (`source` in
   `/teleop/state`; if that is older than `mux_state_timeout`, 2 s, everything is refused).
-  This applies to all four commands, `cancel` included. Mux STOP
+  This applies to every command, `cancel` included. Mux STOP
   (`/teleop/phone/set_mode` `stop`) works from every source and stops the rover in any
   case.
 - A goal does **not** change the mux mode. The app sends `set_mode autonomous` before the
@@ -250,6 +251,7 @@ One JSON object per message:
   - `goal refused: Nav2 action server /navigate_to_pose not available`
   - `cancel refused: no active goal`
   - `bringup_go refused: /bringup/go not available (app_bringup_manager running?)` (same for stop)
+  - `mark_free refused: a goal is running (cancel first)`, `mark_free refused: /trav_map/mark_free_ahead not available (app_trav_map running?)`
 
 ### orintwo → phone: the map
 
@@ -333,6 +335,7 @@ keys are always present; `null` where noted.
                          "checks": [{"label": "TF map → chassis_link", "ok": true,
                                      "value": "0.05 s old (max 1.0)", "hint": ""}]}]},
  "bringup_reply": {"cmd": "bringup_go", "success": true, "message": "bringup queued", "age": 5.1},
+ "mark_free_reply": null,
  "last_cmd": "goal", "last_cmd_age": 2.4, "rejected": null}
 ```
 
@@ -354,7 +357,8 @@ keys are always present; `null` where noted.
 | `plan_age` | float or null | s since that plan arrived; `null` when `plan` is `[]` |
 | `bringup` | object or null | the last `/bringup/status` from app_bringup_manager, cut down: `overall` (`"idle"`, `"bringing_up"`, `"ready"`, `"failed"`, `"stopping"`), its `stamp`, `age` (s since the relay received it; the manager publishes at 1 Hz, so > 3 s = manager gone), `stages` = [{`name`, `title`, `state` (`pending` `starting` `ready` `warn` `failed` `blocked` `stopped`), `required`, `message` (the reason when not ready), `checks` = [{`label`, `ok` (true/false/null = measuring), `value`, `hint`}]}]. Logs, events and containers are left out. `null` until the manager has been seen. |
 | `bringup_reply` | {cmd, success, message, age} or null | the manager's answer to the last `bringup_go`/`bringup_stop` (`"bringup queued"` / `"stop queued"`; the real progress is in `bringup`) |
-| `last_cmd` | string or null | the last command name received (`goal`, `cancel`, `bringup_go`, `bringup_stop`), refused or not; unparseable messages don't count |
+| `mark_free_reply` | {success, message, age} or null | trav_map's answer to the last `mark_free`, e.g. `"2.7 m2 marked free, channel straight ahead up to 1.5 m past the camera, meets camera ground"` or `"refused: map not live (…)"`. The app shows it on the map for 8 s. |
+| `last_cmd` | string or null | the last command name received (`goal`, `cancel`, `bringup_go`, `bringup_stop`, `mark_free`), refused or not; unparseable messages don't count |
 | `last_cmd_age` | float or null | s since it arrived |
 | `rejected` | string or null | why the most recent message was refused (texts above); `null` once one is accepted |
 

@@ -6,6 +6,8 @@ the main DDS domain and the phone domain (phone_domain.py).
       {"cmd": "goal", "x": .., "y": .., "yaw": ..}   NavigateToPose action (map frame)
       {"cmd": "cancel"}                              cancel the relay's active goal
       {"cmd": "bringup_go"} / {"cmd": "bringup_stop"} /bringup/go, /bringup/stop
+      {"cmd": "mark_free"}                           /trav_map/mark_free_ahead: unseen ground around and
+                                                     in front of the rover counts as free (not while navigating)
       Accepted only while teleop_mux's active source is `phone` (from /teleop/state).
   /teleop/nav/map         sensor_msgs/CompressedImage PNG, latched, both domains
   /teleop/nav/map_meta    std_msgs/String JSON, latched, both domains
@@ -68,6 +70,7 @@ class NavRelay(Node):
         p('bringup_go_service', '/bringup/go')
         p('bringup_stop_service', '/bringup/stop')
         p('bringup_status_topic', '/bringup/status')
+        p('mark_free_service', '/trav_map/mark_free_ahead')
         p('mux_state_timeout', 2.0)           # s; older /teleop/state = source unknown
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self.g = g
@@ -78,6 +81,7 @@ class NavRelay(Node):
         self.active_source, self.mux_state_t = None, None
         self.last_cmd, self.last_cmd_t, self.rejected = None, None, None
         self.bringup, self.bringup_t, self.bringup_reply = None, None, None
+        self.mark_reply = None                # last /trav_map/mark_free_ahead answer
         self.nav_blocked = None               # teleop_mux: why Nav2's commands are held back
         self.plan, self.plan_frame, self.plan_t = [], None, None
         self.map_msg, self.map_new, self.map_sent_t, self.map_key = None, False, None, None
@@ -93,6 +97,7 @@ class NavRelay(Node):
         self.nav = ActionClient(self, NavigateToPose, g('action_name'))
         self.bringup_cli = {'bringup_go': self.create_client(Trigger, g('bringup_go_service')),
                             'bringup_stop': self.create_client(Trigger, g('bringup_stop_service'))}
+        self.mark_cli = self.create_client(Trigger, g('mark_free_service'))
 
         nodes = (self, phone)
         self.state_pubs = [n.create_publisher(String, '/teleop/nav/state', 10) for n in nodes]
@@ -185,6 +190,8 @@ class NavRelay(Node):
             return self.send_goal(cmd['x'], cmd['y'], cmd['yaw'])
         if name == 'cancel':
             return self.cancel()
+        if name == 'mark_free':
+            return self.mark_free()
         return self.call_bringup(name)
 
     def send_goal(self, x, y, yaw):
@@ -302,6 +309,26 @@ class NavRelay(Node):
         self.get_logger().info(f'{cli.srv_name} called')
         return None
 
+    def mark_free(self):
+        if self.status == 'navigating':
+            return 'mark_free refused: a goal is running (cancel first)'
+        cli = self.mark_cli
+        if not cli.service_is_ready():
+            return f'mark_free refused: {cli.srv_name} not available (app_trav_map running?)'
+        t = self.now()
+
+        def done(fut):
+            try:
+                res = fut.result()
+                self.mark_reply = {'success': bool(res.success), 'message': res.message, 't': t}
+            except Exception as e:  # noqa: BLE001
+                self.mark_reply = {'success': False, 'message': f'call failed: {e}', 't': t}
+            self.get_logger().info(f'mark_free: {self.mark_reply["message"]}')
+            self.publish_state()
+        cli.call_async(Trigger.Request()).add_done_callback(done)
+        self.get_logger().info(f'{cli.srv_name} called')
+        return None
+
     # ---- outputs -----------------------------------------------------------
 
     def maybe_send_map(self):
@@ -407,6 +434,10 @@ class NavRelay(Node):
         if self.bringup_reply is not None:
             reply = {k: v for k, v in self.bringup_reply.items() if k != 't'}
             reply['age'] = r3(now - self.bringup_reply['t'])
+        mark = None
+        if self.mark_reply is not None:
+            mark = {k: v for k, v in self.mark_reply.items() if k != 't'}
+            mark['age'] = r3(now - self.mark_reply['t'])
         state = {
             'stamp': r3(now),
             'frame_id': self.map_frame,
@@ -424,6 +455,7 @@ class NavRelay(Node):
             'plan_age': plan_age,
             'bringup': bringup,
             'bringup_reply': reply,
+            'mark_free_reply': mark,
             'last_cmd': self.last_cmd,
             'last_cmd_age': None if self.last_cmd_t is None else r3(now - self.last_cmd_t),
             'rejected': self.rejected,
