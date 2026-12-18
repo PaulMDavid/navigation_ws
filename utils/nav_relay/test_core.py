@@ -19,7 +19,7 @@ def test_parse_goal():
         {'cmd': 'goal', 'x': 1.0, 'y': -2.5, 'yaw': 0.3}
 
 
-@pytest.mark.parametrize('text', ['{"cmd": "cancel"}', '{"cmd": "bringup_go"}', '{"cmd": " BRINGUP_STOP "}'])
+@pytest.mark.parametrize('text', ['{"cmd": "cancel"}', '{"cmd": "bringup_go"}', '{"cmd": " BRINGUP_STOP "}', '{"cmd": "mark_free"}'])
 def test_parse_simple(text):
     assert core.parse_cmd(text)['cmd'] in core.NAV_COMMANDS
 

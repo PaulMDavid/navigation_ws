@@ -5,7 +5,7 @@ stand-in stack on the laptop may be using). Runs inside the container from run.s
 Fakes (main domain, own thread): a latched /rtabmap/map (2500x1800 cells at 0.05 m),
 TF map -> chassis_link, /plan with 1000 poses, a NavigateToPose action server on
 /navigate_to_pose (succeeds after ~2 s; aborts goals with x < 0; honours cancel), and
-/bringup/go, /bringup/stop, latched /bringup/status."""
+/bringup/go, /bringup/stop, latched /bringup/status, /trav_map/mark_free_ahead."""
 import array
 import json
 import math
@@ -56,7 +56,7 @@ class Fakes(Node):
     def __init__(self, ctx):
         super().__init__('fakes', context=ctx)
         grp = ReentrantCallbackGroup()
-        self.goals, self.bringup_calls = [], []
+        self.goals, self.bringup_calls, self.mark_calls = [], [], 0
         self.map_pub = self.create_publisher(OccupancyGrid, '/rtabmap/map', LATCHED)
         self.plan_pub = self.create_publisher(Path, '/plan', 1)
         self.status_pub = self.create_publisher(String, '/bringup/status', LATCHED)
@@ -66,6 +66,7 @@ class Fakes(Node):
         for name in ('go', 'stop'):
             self.create_service(Trigger, f'/bringup/{name}', lambda q, r, n=name: self.on_trigger(n, r),
                                 callback_group=grp)
+        self.create_service(Trigger, '/trav_map/mark_free_ahead', self.on_mark, callback_group=grp)
         ActionServer(self, NavigateToPose, '/navigate_to_pose', self.execute,
                      goal_callback=lambda g: GoalResponse.ACCEPT,
                      cancel_callback=lambda h: CancelResponse.ACCEPT, callback_group=grp)
@@ -111,6 +112,11 @@ class Fakes(Node):
     def on_trigger(self, name, res):
         self.bringup_calls.append(name)
         res.success, res.message = True, f'{name} queued'
+        return res
+
+    def on_mark(self, req, res):
+        self.mark_calls += 1
+        res.success, res.message = True, '3.2 m2 marked free'
         return res
 
     def execute(self, handle):
@@ -227,7 +233,7 @@ def test_state_both_domains_and_rate(stack):
     s = phone.state
     assert set(s) == {'stamp', 'frame_id', 'pose', 'pose_error', 'nav2_ready', 'status', 'reason', 'goal',
                       'distance_remaining', 'eta', 'navigation_time', 'recoveries', 'plan', 'plan_age',
-                      'bringup', 'bringup_reply', 'last_cmd', 'last_cmd_age', 'rejected', 'nav_blocked'}
+                      'bringup', 'bringup_reply', 'mark_free_reply', 'last_cmd', 'last_cmd_age', 'rejected', 'nav_blocked'}
     assert s['frame_id'] == 'map' and s['status'] == 'idle' and s['goal'] is None and s['nav2_ready']
 
 
@@ -370,6 +376,23 @@ def test_bringup_go_stop(stack):
     assert phone.state['bringup_reply']['cmd'] == 'bringup_stop' and phone.state['rejected'] is None
 
 
+def test_mark_free(stack):
+    main, phone, fakes = stack
+    n = fakes.mark_calls
+    send(main, phone, {'cmd': 'mark_free'}, secs=0.8)
+    assert fakes.mark_calls == n + 1 and phone.state['rejected'] is None
+    r = phone.state['mark_free_reply']
+    assert (r['success'], r['message']) == (True, '3.2 m2 marked free') and r['age'] < 1
+    # not while a goal runs
+    send(main, phone, {'cmd': 'goal', 'x': 1.0, 'y': 1.0, 'yaw': 0.0}, secs=0.5)
+    assert wait_for(main, phone, lambda s: s['status'] == 'navigating', 3)
+    send(main, phone, {'cmd': 'mark_free'}, secs=0.5)
+    assert phone.state['rejected'] == 'mark_free refused: a goal is running (cancel first)'
+    assert fakes.mark_calls == n + 1
+    send(main, phone, {'cmd': 'cancel'}, secs=0.5)
+    assert wait_for(main, phone, lambda s: s['status'] == 'canceled', 5)
+
+
 def test_refused_unless_phone_is_source(stack):
     """Last: switches teleop_mux's source to ground."""
     main, phone, fakes = stack
@@ -381,9 +404,10 @@ def test_refused_unless_phone_is_source(stack):
         main.spin(0.05)
     both(main, phone, 1.0)
     assert main.mux_state['source'] == 'ground'
-    n, calls = len(fakes.goals), len(fakes.bringup_calls)
-    for cmd in ({'cmd': 'goal', 'x': 1.0, 'y': 1.0, 'yaw': 0.0}, {'cmd': 'bringup_go'}, {'cmd': 'cancel'}):
+    n, calls, marks = len(fakes.goals), len(fakes.bringup_calls), fakes.mark_calls
+    for cmd in ({'cmd': 'goal', 'x': 1.0, 'y': 1.0, 'yaw': 0.0}, {'cmd': 'bringup_go'}, {'cmd': 'cancel'},
+                {'cmd': 'mark_free'}):
         send(main, phone, cmd, secs=0.5)
         assert phone.state['rejected'] == f'{cmd["cmd"]} refused: active source is ground'
-    assert len(fakes.goals) == n and len(fakes.bringup_calls) == calls
+    assert len(fakes.goals) == n and len(fakes.bringup_calls) == calls and fakes.mark_calls == marks
     assert math.isfinite(phone.state['stamp'])

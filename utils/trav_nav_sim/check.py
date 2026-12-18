@@ -244,7 +244,24 @@ def cancel():
     return f'/cmd_vel zero after {t:.2f} s'
 
 
-SCENARIOS = [colours, refuse, straight, around, person, blind, lost, cancel]
+def free_ahead():
+    """FREE AHEAD from a standstill on a fresh map (run with UNKNOWN=false, ROLL=0): first no plan,
+    then the channel straight ahead joins the seen ground and the goal is reached"""
+    place(0, 0, 0)
+    go(2.5, 0.0, 0.0)
+    wait(lambda: S['nav']['status'] == 'aborted', 30, 'no plan over unseen ground (baseline)')
+    assert not S['truth']['dist'] > 0.05, f'drove {S["truth"]["dist"]:.2f} m without a plan'
+    stop()
+    cmd_pub.publish(String(data='{"cmd": "mark_free"}'))
+    wait(lambda: (S['nav'].get('mark_free_reply') or {}).get('age', 99) < 2, 5, 'mark_free reply')
+    r = S['nav']['mark_free_reply']
+    assert r['success'], r['message']
+    time.sleep(0.6)                                          # the next grid reaches Nav2
+    go(2.5, 0.0, 0.0)
+    return f'{r["message"]}; then {reached(2.5, 0.0)}'
+
+
+SCENARIOS = [colours, refuse, straight, around, person, blind, lost, cancel, free_ahead]
 
 
 def run():

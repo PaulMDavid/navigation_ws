@@ -87,3 +87,22 @@ cuVSLAM's new state `diverged` stops pose and TF while depth goes on. **Predicti
 (trav_map gets no pose, `/trav_map/ok` goes false, the mux holds Nav2) and stays zero. 3 seeds.
 
 **Result: confirmed, 3 of 3:** zero after 1.05 / 1.19 / 1.25 s, reason `/trav_map/ok is false` (`results/2026-12-12_lost.txt`).
+
+## FREE AHEAD (`free_ahead`, written before the run, 2026-12-18)
+
+The phone's FREE AHEAD (`/trav_map/mark_free_ahead` via nav_relay `mark_free`) marks a channel straight ahead free:
+body width (0.9 m) from 1.3 m behind the camera, widening to 2 m at 1.5 m ahead; each line stops at the first cell
+the camera classified, and only unknown cells change. The camera overwrites them later.
+
+**Question.** Does FREE AHEAD get Nav2 going from a standstill on a fresh map when unseen ground blocks?
+**Prediction** (`UNKNOWN=false`, `ROLL=0`, camera 15 deg): the goal 2.5 m ahead first ends `aborted` with < 5 cm driven
+(as in "Blocking unseen ground" A), and after FREE AHEAD the same goal succeeds: error <= 0.5 m, no contact, no reverse
+or turn-in-place. Refuted by any failure in 3 seeds.
+**Baseline**: "Blocking unseen ground" A (same settings, no FREE AHEAD). **Validity**: as above.
+**What it can't show**: whether 1.3 / 1.5 m / the widths fit the real rover and camera pitch; the box-stays-red and
+stops-at-obstacles rules are covered by the unit test `mark_free_channel` (app_trav_map), not here.
+
+**Result: not completed.** Seed 1 passed (1.9 m2 marked, then error 0.32 m, drove 2.2 m, min gap 1.27 m; map 7.9 Hz,
+depth 14.9 Hz), then the run was stopped to go to the rover (user's call). One seed of three: no conclusion from the
+sim. On the rover the same day FREE AHEAD marked 2.7 m2 and Nav2 then reached a goal tapped on the phone (user's
+report, not recorded): see `app_trav_map/README.md`.
