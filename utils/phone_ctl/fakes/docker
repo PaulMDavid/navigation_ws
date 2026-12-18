@@ -12,7 +12,6 @@ c=$FAKE/containers; mkdir -p "$c"
 declare -A name=([app_teleop]=app_teleop_container [app_foxglove_bridge]=app_foxglove_bridge_container
                  [app_rover_arming]=app_rover_arming_container [app_nav_relay]=app_nav_relay_container [app_teleop_camera]=app_teleop_camera_container
                  [app_zed2i_camera]=app_zed2i_camera [app_robot_state_publisher]=app_robot_state_publisher_container)
-                 [app_zed2i_camera]=app_zed2i_camera)
 alive() {  # alive <container>: file exists and, if it holds a pid, that process runs
   local f=$c/$1 pid
   [[ -e $f ]] || return 1

@@ -62,5 +62,6 @@ wheels see `rmw_cyclonedds_cpp`, domain 0 and `cyclonedds_rover.xml`. 109 s.
 `results/2026-11-24_pytest.txt`. The XML itself was checked on the rover: `ros2 topic
 list` with it sees orintwo's topics over eth0, no config warnings.
 
-**2026-11-14: 69/69 PASS** (62 shell with fakes, 7 ROS probe), three runs in a row,
+**2026-11-14: 69/69 PASS** (62 shell with fakes, 7 ROS probe), three runs in a row (once more after the
+shared `scripts/phone_ctl_lib.sh` + record fakes of #29: 69/69),
 ≈110 s each. `results/2026-11-14_pytest.txt`.

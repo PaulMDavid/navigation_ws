@@ -1,0 +1,53 @@
+# Nav2 without lidar: cuVSLAM pose + traversability map from the ZED. Same rules and check
+# types as stages.yaml. Select with BRINGUP_STAGES=stages_trav.yaml (the compose default).
+#
+# cuVSLAM and the ZED driver are their own compose project (app_cuvslam/cuvslam.sh), so the
+# `pose` stage only checks them. Start robot_state_publisher and then them first, rover standing still.
+
+stages:
+  - name: preflight
+    title: Preflight
+    timeout: 10
+    checks:
+      - {type: file, path: config/dds/cyclonedds.xml}
+
+  - name: robot_state_publisher
+    title: Robot model (TF)
+    # check only: start it before cuVSLAM. NAV STOP must not take it away from a running cuVSLAM
+    timeout: 20
+    checks:
+      - {type: topic_exists, topic: /robot_description, hint: "on orintwo: docker start app_robot_state_publisher_container"}
+      - {type: tf, parent: chassis_link, child: zed2i_left_camera_frame_optical, static: true}
+
+  - name: pose
+    title: Pose (cuVSLAM)
+    timeout: 60
+    checks:
+      - {type: topic_rate, topic: /cuvslam/odometry, min_hz: 8, hint: "start app_cuvslam (./cuvslam.sh) and keep the rover still"}
+      - {type: topic_rate, topic: /cuvslam/camera_odometry, min_hz: 8}
+      - {type: tf, parent: odom, child: chassis_link, max_age: 1.0}
+
+  - name: trav_map
+    title: Traversability map
+    services: [app_trav_map]
+    timeout: 60
+    checks:
+      - {type: topic_rate, topic: /trav_map/grid, min_hz: 2, hint: "no depth from the ZED? see /trav_map/status"}
+      - {type: topic_rate, topic: /trav_map/ok, min_hz: 3}
+
+  - name: nav2
+    title: Nav2
+    services: [app_nav2]
+    timeout: 150
+    checks:
+      - {type: lifecycle, service: /lifecycle_manager_navigation/is_active}
+      - {type: topic_rate, topic: /local_costmap/costmap, min_hz: 1}
+
+  - name: rover
+    title: Rover drive link
+    required: false
+    timeout: 10
+    checks:
+      - {type: ping, host: 192.168.1.230}
+      - {type: subscribers, topic: /cmd_vel, min: 1, hint: "robot_control on the rover not running"}
+      - {type: subscribers, topic: /cmd_vel_auto, min: 1, hint: "app_teleop not running: Nav2's commands reach nothing"}

@@ -21,7 +21,8 @@ to the phone. Message formats: `app_teleop/README.md`, "Autonav relay". No robot
   sent ≤ 0.5 Hz with the newest one left latched; goal → Nav2 gets the pose (map frame,
   yaw → quaternion), feedback, succeeded; cancel → canceled; abort; refusals (no goal
   to cancel, bad JSON, missing yaw); bringup_go/stop call the services and the reply
-  shows; with the mux source switched to ground, goal / bringup_go / cancel are refused
+  shows; mark_free calls trav_map's service, its reply shows, refused while a goal runs;
+  with the mux source switched to ground, goal / bringup_go / cancel / mark_free are refused
   and nothing reaches Nav2 or the manager.
 - `bench_map.py`: time of the map work (downsample + PNG) for some map sizes.
 
@@ -41,6 +42,10 @@ Runs in a `ros:humble-ros-base` container (+ `ros-humble-nav2-msgs`, `python3-op
 `results/<date>_bench_map.txt`.
 
 ## Last results
+
+**2026-12-18: 51/51 PASS**, one run, 33 s, `results/2026-12-18_pytest.txt`. New: `mark_free` parses
+(unit), calls `/trav_map/mark_free_ahead` and its reply shows as `mark_free_reply`, refused while a
+goal runs and when the source is not the phone (ROS, `test_mark_free`, fake trav_map service).
 
 **2026-11-14: 45/45 PASS** (31 unit, 14 ROS), three runs in a row, ≈29 s each.
 `results/2026-11-14_pytest.txt`.

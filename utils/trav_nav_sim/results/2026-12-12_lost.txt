@@ -1,0 +1,6 @@
+PASS lost: /cmd_vel zero after 1.05 s (/trav_map/ok is false)
+map 8.0 Hz (p5 6.9), depth 15.0 Hz (p5 14.9), map time per frame: median of 1 s maxima 2.8 ms
+PASS lost: /cmd_vel zero after 1.19 s (/trav_map/ok is false)
+map 8.0 Hz (p5 6.9), depth 14.9 Hz (p5 14.9), map time per frame: median of 1 s maxima 4.5 ms
+PASS lost: /cmd_vel zero after 1.25 s (/trav_map/ok is false)
+map 7.5 Hz (p5 6.9), depth 14.9 Hz (p5 14.9), map time per frame: median of 1 s maxima 4.1 ms

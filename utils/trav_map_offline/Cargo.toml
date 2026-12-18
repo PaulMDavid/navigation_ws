@@ -1,0 +1,14 @@
+[package]
+name = "trav_map_offline"
+version = "0.1.0"
+edition = "2021"
+description = "Offline test of trav_map: precomputed stereo disparity + cuVSLAM poses -> traversability video + timings"
+
+[dependencies]
+trav_map = { path = "../../src/app_trav_map" }
+image = { version = "0.25", default-features = false, features = ["png"] }
+imageproc = { version = "0.25", default-features = false }
+ab_glyph = "0.2"
+
+[profile.release]
+opt-level = 3

@@ -1,0 +1,15 @@
+window 120-180 s: 27.8 m driven, map 7.0 Hz, worst frame 7.9 ms, resets 0, 200 grids scored
+driven corridor: 0.00 % of known cells block (slope 0.00, moving 0.00, step 0.00); grids with a blocked cell in it: 0 %
+  known share of the corridor 66 %; control, blocked share with the corridor moved left(+)/right(-): {-2.0: '37.4 %', -1.0: '10.1 %', 1.0: '5.8 %', 2.0: '6.5 %'}
+  at s (into the recording): []
+window 240-300 s: 25.4 m driven, map 7.0 Hz, worst frame 8.4 ms, resets 0, 185 grids scored
+driven corridor: 0.00 % of known cells block (slope 0.00, moving 0.00, step 0.00); grids with a blocked cell in it: 0 %
+  known share of the corridor 58 %; control, blocked share with the corridor moved left(+)/right(-): {-2.0: '0.0 %', -1.0: '0.0 %', 1.0: '1.5 %', 2.0: '15.1 %'}
+  at s (into the recording): []
+window 340-400 s: 8.1 m driven, map 7.0 Hz, worst frame 8.3 ms, resets 0, 170 grids scored
+INVALID: no conclusion
+-- 340-400 s was too short a drive (8.1 m); longer window around the same spot:
+window 300-400 s: 21.9 m driven, map 7.0 Hz, worst frame 9.4 ms, resets 0, 353 grids scored
+driven corridor: 6.68 % of known cells block (slope 0.01, moving 1.32, step 5.36); grids with a blocked cell in it: 40 %
+  known share of the corridor 56 %; control, blocked share with the corridor moved left(+)/right(-): {-2.0: '2.9 %', -1.0: '2.9 %', 1.0: '4.7 %', 2.0: '26.9 %'}
+  at s (into the recording): [347.6, 350.3, 353.2, 356.0, 358.8, 361.6, 364.4, 367.1, 370.0, 372.8, 375.6, 378.4, 381.2]

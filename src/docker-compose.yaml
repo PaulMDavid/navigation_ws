@@ -425,10 +425,31 @@ services:
       - XDG_RUNTIME_DIR=/tmp/runtime-root
       - ROS_DOMAIN_ID=0
       - CYCLONEDDS_URI=file:///etc/cyclonedds.xml
+      # false: plan only over ground the camera has seen (nav2_trav.launch.py)
+      - NAV2_ALLOW_UNKNOWN=${NAV2_ALLOW_UNKNOWN:-true}
     network_mode: host
     privileged: true
     working_dir: /workspace
-    command: ros2 launch app_nav2 nav2.launch.py
+    # nav2_trav.launch.py: cuVSLAM pose + /trav_map/grid; NAV2_LAUNCH=nav2.launch.py: Ouster + rtabmap
+    command: ros2 launch app_nav2 ${NAV2_LAUNCH:-nav2_trav.launch.py}
+
+  # Traversability map (green / orange / red) from ZED depth + cuVSLAM pose, for Nav2 and the phone
+  app_trav_map:
+    build:
+      context: ./app_trav_map
+      dockerfile: Dockerfile
+      args:
+        ROS_DISTRO: humble
+    container_name: app_trav_map_container
+    volumes:
+      - ./app_trav_map/config:/config:ro
+      - ./config/dds/cyclonedds.xml:/etc/cyclonedds.xml:ro
+    environment:
+      - RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+      - ROS_DOMAIN_ID=0
+      - CYCLONEDDS_URI=file:///etc/cyclonedds.xml
+    network_mode: host
+    ipc: host
 
   app_gnss:
     build:
@@ -483,8 +504,9 @@ services:
       - CYCLONEDDS_URI=file:///etc/cyclonedds.xml
       - PYTHONUNBUFFERED=1
       - DISPLAY=${DISPLAY:-}
-      # stages.yaml = separate containers; stages_master.yaml = app_nav_master components
-      - BRINGUP_STAGES=${BRINGUP_STAGES:-stages.yaml}
+      # stages_trav.yaml = no lidar (cuVSLAM + trav_map); stages.yaml = Ouster + rtabmap;
+      # stages_master.yaml = app_nav_master components
+      - BRINGUP_STAGES=${BRINGUP_STAGES:-stages_trav.yaml}
     network_mode: host
     ipc: host
     pid: host

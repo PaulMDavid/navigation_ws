@@ -1,0 +1,34 @@
+== seed 1
+PASS colours: {'ground': 'free', 'box front': 'step', 'behind box': 'unknown', 'ramp': 'slope', '5 cm box': 'free'}
+PASS refuse: goal refused: a step (red) there
+PASS straight: error 0.32 m, drove 2.2 m, min gap 1.267 m
+PASS around: error 0.31 m, drove 9.1 m, min gap 0.325 m, 1.2 m off the straight line
+PASS person: error 0.34 m, drove 8.0 m, min gap 0.356 m
+PASS blind: /cmd_vel zero after 1.11 s (/trav_map/ok is false), then error 0.33 m, drove 5.7 m, min gap 17.26 m
+PASS cancel: /cmd_vel zero after 0.74 s
+map 7.9 Hz (p5 6.9), depth 14.9 Hz (p5 14.9), map time per frame: median of 1 s maxima 4.3 ms
+exit 0
+== seed 2
+PASS colours: {'ground': 'free', 'box front': 'step', 'behind box': 'unknown', 'ramp': 'slope', '5 cm box': 'free'}
+PASS refuse: goal refused: a step (red) there
+PASS straight: error 0.32 m, drove 2.2 m, min gap 1.267 m
+PASS around: error 0.33 m, drove 9.1 m, min gap 0.343 m, 1.3 m off the straight line
+PASS person: error 0.33 m, drove 7.9 m, min gap 0.335 m
+PASS blind: /cmd_vel zero after 1.05 s (/trav_map/ok is false), then error 0.31 m, drove 5.7 m, min gap 17.26 m
+PASS cancel: /cmd_vel zero after 0.66 s
+map 7.9 Hz (p5 6.9), depth 14.9 Hz (p5 14.9), map time per frame: median of 1 s maxima 3.8 ms
+exit 0
+== seed 3
+PASS colours: {'ground': 'free', 'box front': 'step', 'behind box': 'unknown', 'ramp': 'slope', '5 cm box': 'free'}
+PASS refuse: goal refused: a step (red) there
+PASS straight: error 0.32 m, drove 2.2 m, min gap 1.267 m
+PASS around: error 0.32 m, drove 9.0 m, min gap 0.293 m, 1.2 m off the straight line
+PASS person: error 0.32 m, drove 7.9 m, min gap 0.289 m
+PASS blind: /cmd_vel zero after 1.11 s (/trav_map/ok is false), then error 0.30 m, drove 5.7 m, min gap 17.26 m
+PASS cancel: /cmd_vel zero after 0.74 s
+map 7.9 Hz (p5 6.9), depth 14.9 Hz (p5 14.9), map time per frame: median of 1 s maxima 4.7 ms
+exit 0
+== negative control, nav_angular_sign 1.0
+FAIL straight: aborted: Nav2 aborted the goal, 1.10 m from the goal; rover at (2.13, -1.04, -48 deg), contact ['ramp'], min gap 0.0
+FAIL around: aborted: Nav2 aborted the goal, 7.37 m from the goal; rover at (1.78, -1.48, -47 deg), contact ['ramp'], min gap 0.0
+map 7.9 Hz (p5 7.0), depth 14.9 Hz (p5 14.9), map time per frame: median of 1 s maxima 4.5 ms

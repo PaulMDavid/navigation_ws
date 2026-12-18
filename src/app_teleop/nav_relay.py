@@ -6,6 +6,8 @@ the main DDS domain and the phone domain (phone_domain.py).
       {"cmd": "goal", "x": .., "y": .., "yaw": ..}   NavigateToPose action (map frame)
       {"cmd": "cancel"}                              cancel the relay's active goal
       {"cmd": "bringup_go"} / {"cmd": "bringup_stop"} /bringup/go, /bringup/stop
+      {"cmd": "mark_free"}                           /trav_map/mark_free_ahead: unseen ground around and
+                                                     in front of the rover counts as free (not while navigating)
       Accepted only while teleop_mux's active source is `phone` (from /teleop/state).
   /teleop/nav/map         sensor_msgs/CompressedImage PNG, latched, both domains
   /teleop/nav/map_meta    std_msgs/String JSON, latched, both domains
@@ -52,8 +54,10 @@ class NavRelay(Node):
         p = self.declare_parameter
         p('map_topic', '/rtabmap/map')        # what Nav2's global costmap static layer reads
         p('map_transient_local', True)        # subscribe latched (rtabmap and map_server publish so)
+        p('map_style', 'trinary')             # trinary: SLAM map, grey | trav: /trav_map/grid, colours
         p('map_frame', 'map')
         p('base_frame', 'chassis_link')
+        p('nav_base_frame', '')               # Nav2's robot_base_frame if it isn't base_frame
         p('map_max_size', 1000)               # cells per side after downsampling
         p('map_max_rate', 0.5)                # Hz, map re-sends at most this often
         p('occupied_thresh', 65)              # OccupancyGrid value >= this = occupied
@@ -66,6 +70,7 @@ class NavRelay(Node):
         p('bringup_go_service', '/bringup/go')
         p('bringup_stop_service', '/bringup/stop')
         p('bringup_status_topic', '/bringup/status')
+        p('mark_free_service', '/trav_map/mark_free_ahead')
         p('mux_state_timeout', 2.0)           # s; older /teleop/state = source unknown
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self.g = g
@@ -76,6 +81,8 @@ class NavRelay(Node):
         self.active_source, self.mux_state_t = None, None
         self.last_cmd, self.last_cmd_t, self.rejected = None, None, None
         self.bringup, self.bringup_t, self.bringup_reply = None, None, None
+        self.mark_reply = None                # last /trav_map/mark_free_ahead answer
+        self.nav_blocked = None               # teleop_mux: why Nav2's commands are held back
         self.plan, self.plan_frame, self.plan_t = [], None, None
         self.map_msg, self.map_new, self.map_sent_t, self.map_key = None, False, None, None
         self.map_seq = 0
@@ -90,6 +97,7 @@ class NavRelay(Node):
         self.nav = ActionClient(self, NavigateToPose, g('action_name'))
         self.bringup_cli = {'bringup_go': self.create_client(Trigger, g('bringup_go_service')),
                             'bringup_stop': self.create_client(Trigger, g('bringup_stop_service'))}
+        self.mark_cli = self.create_client(Trigger, g('mark_free_service'))
 
         nodes = (self, phone)
         self.state_pubs = [n.create_publisher(String, '/teleop/nav/state', 10) for n in nodes]
@@ -119,11 +127,12 @@ class NavRelay(Node):
 
     def on_mux_state(self, msg):
         try:
-            source = json.loads(msg.data).get('source')
+            state = json.loads(msg.data)
+            source, blocked = state.get('source'), state.get('nav_blocked')
         except (ValueError, AttributeError):
             return
         with self.lock:
-            self.active_source, self.mux_state_t = source, self.now()
+            self.active_source, self.mux_state_t, self.nav_blocked = source, self.now(), blocked
 
     def on_cmd(self, msg):
         with self.lock:              # handled on the main thread (run_cmds)
@@ -181,15 +190,26 @@ class NavRelay(Node):
             return self.send_goal(cmd['x'], cmd['y'], cmd['yaw'])
         if name == 'cancel':
             return self.cancel()
+        if name == 'mark_free':
+            return self.mark_free()
         return self.call_bringup(name)
 
     def send_goal(self, x, y, yaw):
         if not self.nav.server_is_ready():
             return f'goal refused: Nav2 action server {self.g("action_name")} not available'
+        why = self.blocked_at(x, y)
+        if why:
+            return f'goal refused: {why} there'
+        try:
+            dx = self.nav_base_offset()
+        except tf2_ros.TransformException as e:
+            return f'goal refused: no {self.g("nav_base_frame")} frame: {str(e).splitlines()[0][:120]}'
         goal = NavigateToPose.Goal()
         goal.pose.header.frame_id = self.map_frame
         goal.pose.header.stamp = self.get_clock().now().to_msg()
-        goal.pose.pose.position.x, goal.pose.pose.position.y = x, y
+        # the tapped point is where base_frame should end up; Nav2 steers nav_base_frame
+        goal.pose.pose.position.x = x + dx * math.cos(yaw)
+        goal.pose.pose.position.y = y + dx * math.sin(yaw)
         q = goal.pose.pose.orientation
         q.x, q.y, q.z, q.w = core.yaw_to_quat(yaw)
         self.gen += 1
@@ -202,6 +222,20 @@ class NavRelay(Node):
         fut.add_done_callback(lambda f, gen=gen: self.on_goal_response(gen, f))
         self.get_logger().info(f'goal x={x:.2f} y={y:.2f} yaw={yaw:.2f} sent')
         return None
+
+    def nav_base_offset(self):
+        """How far nav_base_frame sits ahead of base_frame (m, negative = behind)."""
+        f = self.g('nav_base_frame')
+        return self.lookup_2d(self.base_frame, f)[0] if f and f != self.base_frame else 0.0
+
+    def blocked_at(self, x, y):
+        """Why the traversability map rules out a goal at (x, y), or None."""
+        m = self.map_msg
+        if self.g('map_style') != 'trav' or m is None:
+            return None
+        o = m.info.origin.position
+        v = core.cell_value(m.data, m.info.width, m.info.height, m.info.resolution, (o.x, o.y), x, y)
+        return core.TRAV_BLOCKED.get(v)
 
     def on_goal_response(self, gen, fut):
         if gen != self.gen:
@@ -275,6 +309,26 @@ class NavRelay(Node):
         self.get_logger().info(f'{cli.srv_name} called')
         return None
 
+    def mark_free(self):
+        if self.status == 'navigating':
+            return 'mark_free refused: a goal is running (cancel first)'
+        cli = self.mark_cli
+        if not cli.service_is_ready():
+            return f'mark_free refused: {cli.srv_name} not available (app_trav_map running?)'
+        t = self.now()
+
+        def done(fut):
+            try:
+                res = fut.result()
+                self.mark_reply = {'success': bool(res.success), 'message': res.message, 't': t}
+            except Exception as e:  # noqa: BLE001
+                self.mark_reply = {'success': False, 'message': f'call failed: {e}', 't': t}
+            self.get_logger().info(f'mark_free: {self.mark_reply["message"]}')
+            self.publish_state()
+        cli.call_async(Trigger.Request()).add_done_callback(done)
+        self.get_logger().info(f'{cli.srv_name} called')
+        return None
+
     # ---- outputs -----------------------------------------------------------
 
     def maybe_send_map(self):
@@ -289,12 +343,22 @@ class NavRelay(Node):
             self.get_logger().warn('empty or malformed map, not sent', throttle_duration_sec=10.0)
             return
         t0 = time.monotonic()
-        img, factor = core.downsample_grid(msg.data, info.width, info.height, self.g('map_max_size'),
-                                           self.g('occupied_thresh'), self.g('free_thresh'))
+        trav, c0, r0 = self.g('map_style') == 'trav', 0, 0
+        if trav:
+            out = core.colour_grid(msg.data, info.width, info.height, self.g('map_max_size'))
+            if out is None:
+                return                           # nothing seen yet
+            img, factor, c0, r0 = out
+            values = {name: list(rgb) for _, name, rgb in core.TRAV}
+        else:
+            img, factor = core.downsample_grid(msg.data, info.width, info.height, self.g('map_max_size'),
+                                               self.g('occupied_thresh'), self.g('free_thresh'))
+            values = {'free': core.FREE, 'occupied': core.OCCUPIED, 'unknown': core.UNKNOWN}
         png = core.encode_png(img)
         work_ms = (time.monotonic() - t0) * 1e3
         o = info.origin
-        origin = {'x': o.position.x, 'y': o.position.y,
+        # the trav grid is axis-aligned (yaw 0), so cropping just shifts the origin
+        origin = {'x': o.position.x + c0 * info.resolution, 'y': o.position.y + r0 * info.resolution,
                   'yaw': core.quat_to_yaw(o.orientation.x, o.orientation.y, o.orientation.z, o.orientation.w)}
         key = (png, factor, info.resolution, tuple(origin.values()), msg.header.frame_id)
         if key == self.map_key:                  # unchanged: nothing re-sent
@@ -316,7 +380,8 @@ class NavRelay(Node):
             'source_resolution': info.resolution,
             'source_width': info.width, 'source_height': info.height,
             'encoding': 'png',
-            'values': {'free': core.FREE, 'occupied': core.OCCUPIED, 'unknown': core.UNKNOWN},
+            'style': 'trav' if trav else 'trinary',
+            'values': values,
             'bytes': len(png),
         }
         meta_msg = String(data=json.dumps(meta))
@@ -324,8 +389,10 @@ class NavRelay(Node):
             pub.publish(meta_msg)
         for pub in self.map_pubs:
             pub.publish(image)
-        self.get_logger().info(f'map #{self.map_seq} sent: {info.width}x{info.height} -> '
-                               f'{meta["width"]}x{meta["height"]} (x{factor}), {len(png)} B PNG, {work_ms:.0f} ms')
+        # the live map changes several times a second: not at info level
+        log = self.get_logger().debug if trav else self.get_logger().info
+        log(f'map #{self.map_seq} sent: {info.width}x{info.height} -> '
+            f'{meta["width"]}x{meta["height"]} (x{factor}), {len(png)} B PNG, {work_ms:.0f} ms')
 
     def lookup_2d(self, target, source):
         """Planar transform target <- source at the latest time: (tx, ty, yaw, age)."""
@@ -344,7 +411,10 @@ class NavRelay(Node):
         except tf2_ros.TransformException as e:
             pose_error = str(e).splitlines()[0][:200]
         plan, plan_age = [], None
-        if self.plan_t is not None and now - self.plan_t <= self.g('plan_max_age'):
+        # the planner may plan once per goal (only again when the path gets blocked), so the plan
+        # of the running goal stays however old it is
+        running = self.status == 'navigating' and self.plan_t is not None and self.plan_t >= self.goal_t
+        if running or (self.plan_t is not None and now - self.plan_t <= self.g('plan_max_age')):
             plan_age = r3(now - self.plan_t)
             pts = core.downsample_path(self.plan, self.g('plan_max_points'))
             if self.plan_frame != self.map_frame:
@@ -364,6 +434,10 @@ class NavRelay(Node):
         if self.bringup_reply is not None:
             reply = {k: v for k, v in self.bringup_reply.items() if k != 't'}
             reply['age'] = r3(now - self.bringup_reply['t'])
+        mark = None
+        if self.mark_reply is not None:
+            mark = {k: v for k, v in self.mark_reply.items() if k != 't'}
+            mark['age'] = r3(now - self.mark_reply['t'])
         state = {
             'stamp': r3(now),
             'frame_id': self.map_frame,
@@ -381,9 +455,11 @@ class NavRelay(Node):
             'plan_age': plan_age,
             'bringup': bringup,
             'bringup_reply': reply,
+            'mark_free_reply': mark,
             'last_cmd': self.last_cmd,
             'last_cmd_age': None if self.last_cmd_t is None else r3(now - self.last_cmd_t),
             'rejected': self.rejected,
+            'nav_blocked': self.nav_blocked if self.current_source() else None,
         }
         msg = String(data=json.dumps(state))
         for pub in self.state_pubs:

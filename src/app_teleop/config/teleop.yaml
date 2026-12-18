@@ -12,6 +12,9 @@ teleop_mux:
     max_angular: 0.1           # rad/s, final clamp on every operator input; tuned 2026-11-07 on the rover (1.0 steered ~5x too hard in Ackermann mode).
                                # rover_arming overrides it per steering mode (1.0 Ackermann, 0.1 crab)
     nav_topic: /cmd_vel_auto   # Nav2's velocity smoother output
+    nav_angular_sign: -1.0     # robot_control turns right for angular.z > 0 (measured, utils/steering_sign; #52)
+    nav_gate_topic: /trav_map/ok  # Nav2 drives only while the traversability map is live; '' = no gate
+    nav_gate_timeout: 1.0      # s without it -> Nav2's commands are held at zero
     out_topic: /cmd_vel        # morpheus_control on the rover subscribes here
     # Stick input /teleop/<source>/stick: gears, ramp, speed-dependent steering (README
     # "Gears and speed-dependent steering"). All conservative placeholders, tune in field (#37).
@@ -50,12 +53,16 @@ rover_arming:
 # bringup from the phone, the map + Nav2 state to the phone
 nav_relay:
   ros__parameters:
-    map_topic: /rtabmap/map    # what Nav2's global costmap static layer reads (app_nav2 params.yaml)
-    map_transient_local: true  # rtabmap publishes the map latched
-    map_frame: map
-    base_frame: chassis_link   # Nav2 robot_base_frame
+    # With a SLAM map instead (lidar, app_nav2 params.yaml): map_topic /rtabmap/map, map_style trinary,
+    # map_frame map, nav_base_frame '', map_max_rate 0.5
+    map_topic: /trav_map/grid  # what Nav2's costmaps read (app_nav2 params_trav.yaml)
+    map_style: trav            # its colours: green free, orange slope, red step, magenta moving, dark unknown
+    map_transient_local: true
+    map_frame: odom            # the grid's frame
+    base_frame: chassis_link   # the robot marker; a goal is where this frame ends up
+    nav_base_frame: nav_base   # Nav2's robot_base_frame (rear axle)
     map_max_size: 1000         # cells per side sent to the phone; bigger maps are downsampled
-    map_max_rate: 0.5          # Hz; the map is re-sent only when it changed, at most this often
+    map_max_rate: 2.0          # [A] Hz; the map is re-sent only when it changed, at most this often
     occupied_thresh: 65        # OccupancyGrid value >= this = occupied (map_saver default)
     free_thresh: 25            # 0..this = free; values between = unknown
     state_rate: 5.0            # Hz, /teleop/nav/state

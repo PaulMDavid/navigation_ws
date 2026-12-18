@@ -1,0 +1,39 @@
+# trav_map node. Values marked [A] are assumptions, not measured on the rover.
+trav_map:
+  ros__parameters:
+    # inputs (names from app_cuvslam/INTERFACE.md)
+    depth_topic: /zed2i/zed_node/depth/depth_registered
+    camera_info_topic: /zed2i/zed_node/depth/camera_info
+    pose_topic: /cuvslam/camera_odometry   # gravity-aligned odom -> left camera optical frame
+    max_rate: 7.5            # Hz of depth frames used; the offline test ran at 7.3
+    grid_rate: 4.0           # Hz of /trav_map/grid
+    # depth -> points
+    min_range: 0.5           # m along the optical axis
+    max_range: 4.0           # m; stereo noise grows with distance squared
+    stride: 4                # every 4th pixel of 960x540, the density of the offline test
+    max_above_cam: 0.5       # m; higher points are ignored (branches)
+    min_points: 300          # [A] fewer points in range = blind: /trav_map/ok goes false, Nav2 is held
+    # rules: what is not green
+    step_max_m: 0.10         # red: higher than this over the ground around it (user's rule)
+    slope_max_deg: 20.0      # orange: steeper than this [A]
+    dslope_max_deg_per_m: 40.0  # orange: slope changes faster than this [A] ...
+    bump_min_dz_m: 0.04      # ... and the ground jumps more than this between cells
+    min_pts_cell: 3
+    keep_s: 80.0             # heights not seen for this long are dropped; their colour stays on the map
+    dyn_ttl_s: 2.0           # a moving object (magenta) unseen for this long is forgotten
+    # map and safety
+    map_size_m: 40.0         # follows the rover; the working window is 8 x 8 m
+    max_pose_gap: 0.25       # s between two poses to interpolate a depth image's pose
+    ok_timeout: 1.0          # [A] s without a usable frame -> /trav_map/ok false
+    jump_dist: 0.3           # [A] m + jump_speed * dt: more than this = pose jump, the map is cleared
+    jump_speed: 1.5          # m/s
+    jump_angle: 30.0         # deg (x (1 + dt)); same for rotation
+    # /trav_map/mark_free_ahead (phone: Autonav FREE AHEAD): a channel straight ahead the operator vouches for,
+    # measured from the left camera along its heading. Body width from the rear wheels to the camera, then
+    # widening; each line stops at the first cell the camera has classified, so it joins camera ground and never
+    # reaches past an obstacle. Only unknown cells turn green; frames seen later overwrite them.
+    # Camera: 0.31 m behind the front edge; rover 1.32 m long, 0.72 m wide (URDF wheelbase + wheels).
+    free_back_m: 1.3         # [A] behind the camera: the body to the rear wheels + margin
+    free_ahead_m: 1.5        # [A] max reach past the camera (~1.2 m past the front edge); floor is first seen 0.03-0.64 m past it
+    free_half_start_m: 0.45  # [A] half width along the body (0.36 + margin)
+    free_half_end_m: 1.0     # [A] half width at free_ahead_m: room for Nav2 to start turning

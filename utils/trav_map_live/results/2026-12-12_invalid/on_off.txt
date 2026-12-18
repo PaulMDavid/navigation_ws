@@ -1,0 +1,8 @@
+12:03:47
+off          13.4 Hz | max shift 1.3 cm 1.2 deg | steps >1 cm: 0, largest 0.2 cm | frame gaps >100 ms: 85 | jumps 30->30 state {'ok'} still {True} latency 191 ms
+on           12.9 Hz | max shift 1.8 cm 1.8 deg | steps >1 cm: 0, largest 0.6 cm | frame gaps >100 ms: 102 | jumps 30->30 state {'ok'} still {True} latency 198 ms
+off          13.0 Hz | max shift 5.0 cm 4.5 deg | steps >1 cm: 0, largest 0.8 cm | frame gaps >100 ms: 99 | jumps 30->30 state {'ok'} still {True} latency 198 ms
+on           12.4 Hz | max shift 0.6 cm 0.5 deg | steps >1 cm: 0, largest 0.1 cm | frame gaps >100 ms: 119 | jumps 30->30 state {'ok'} still {True} latency 201 ms
+off          12.7 Hz | max shift 1.7 cm 1.4 deg | steps >1 cm: 0, largest 0.4 cm | frame gaps >100 ms: 109 | jumps 30->30 state {'ok'} still {True} latency 197 ms
+on           11.9 Hz | max shift 1.3 cm 0.8 deg | steps >1 cm: 0, largest 0.5 cm | frame gaps >100 ms: 137 | jumps 30->30 state {'ok'} still {True} latency 202 ms
+12:08:09

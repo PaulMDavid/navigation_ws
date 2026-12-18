@@ -68,6 +68,10 @@ The phone app (1.7+) sends a normalized stick instead of a `Twist` in m/s:
   STOP and source change also put the gear back to 1; so does boot.
 - For each source the newer of `stick` and `cmd_vel` wins, so the ground PC's plain Twist
   still works.
+- `nav_angular_sign` (-1): the same for Nav2's commands, independent of the steering mode, because
+  robot_control's autonomous input turns right for a positive `angular.z` (measured; in crab inferred from its code)
+  (`utils/steering_sign`; #52). `nav_gate_topic` (`/trav_map/ok`): Nav2's commands are zero unless this
+  Bool is true and younger than `nav_gate_timeout`; `nav_blocked` in `/teleop/state` gives the reason.
 - `angular_sign`: robot_control's Ackermann-only mode negates `angular.z`, so
   `rover_arming` sets −1 there and +1 in crab (alongside `max_angular` 1.0 / 0.1).
 
@@ -173,6 +177,15 @@ Parameters: `rover_arming` in [`config/teleop.yaml`](config/teleop.yaml). Tests:
 
 ## Autonav relay (nav_relay)
 
+> **2026-12-12: traversability map instead of the SLAM map** (`map_style: trav` in `config/teleop.yaml`).
+> Where this section says map / `/rtabmap/map` / grey PNG, it describes `map_style: trinary`. With `trav`:
+> the map is `/trav_map/grid` as an **RGB** PNG, cropped to the known cells (so `origin`, `width` and
+> `height` change while driving), at most 2 Hz; `frame_id` is `odom`; meta has `"style": "trav"` and
+> `values` = class name → [r, g, b] (colours: `app_trav_map/README.md`). A goal on a blocked cell is
+> refused (`goal refused: a step (red) there`). The goal sent to Nav2 is shifted by `nav_base_frame`
+> (rear axle), so `chassis_link` ends up where the phone tapped. The plan of a running goal stays in
+> the state however old it is. `/teleop/nav/state` has `nav_blocked`: why teleop_mux holds Nav2, or null.
+
 > ⚠️ **Untested on hardware.** Only the unit and loopback-DDS tests in
 > `utils/nav_relay` have run, against fake SLAM / Nav2 / bringup manager (checklist
 > below).
@@ -218,12 +231,13 @@ One JSON object per message:
 | `{"cmd": "cancel"}` | cancels the goal this relay sent (also while Nav2 has not accepted it yet). |
 | `{"cmd": "bringup_go"}` | calls `/bringup/go` |
 | `{"cmd": "bringup_stop"}` | calls `/bringup/stop` |
+| `{"cmd": "mark_free"}` | calls trav_map's `/trav_map/mark_free_ahead` (`std_srvs/Trigger`, parameter `mark_free_service`): the unseen channel straight ahead of the rover counts as free until the camera sees it (`app_trav_map/README.md`, "FREE AHEAD"). Refused while a goal runs. The app's FREE AHEAD button. |
 
 - `cmd` is case-insensitive. `x`, `y`, `yaw` must be finite JSON numbers (not strings,
   not booleans); all three are required.
 - **Accepted only while teleop_mux's active source is `phone`** (`source` in
   `/teleop/state`; if that is older than `mux_state_timeout`, 2 s, everything is refused).
-  This applies to all four commands, `cancel` included. Mux STOP
+  This applies to every command, `cancel` included. Mux STOP
   (`/teleop/phone/set_mode` `stop`) works from every source and stops the rover in any
   case.
 - A goal does **not** change the mux mode. The app sends `set_mode autonomous` before the
@@ -237,6 +251,7 @@ One JSON object per message:
   - `goal refused: Nav2 action server /navigate_to_pose not available`
   - `cancel refused: no active goal`
   - `bringup_go refused: /bringup/go not available (app_bringup_manager running?)` (same for stop)
+  - `mark_free refused: a goal is running (cancel first)`, `mark_free refused: /trav_map/mark_free_ahead not available (app_trav_map running?)`
 
 ### orintwo → phone: the map
 
@@ -320,6 +335,7 @@ keys are always present; `null` where noted.
                          "checks": [{"label": "TF map → chassis_link", "ok": true,
                                      "value": "0.05 s old (max 1.0)", "hint": ""}]}]},
  "bringup_reply": {"cmd": "bringup_go", "success": true, "message": "bringup queued", "age": 5.1},
+ "mark_free_reply": null,
  "last_cmd": "goal", "last_cmd_age": 2.4, "rejected": null}
 ```
 
@@ -341,7 +357,8 @@ keys are always present; `null` where noted.
 | `plan_age` | float or null | s since that plan arrived; `null` when `plan` is `[]` |
 | `bringup` | object or null | the last `/bringup/status` from app_bringup_manager, cut down: `overall` (`"idle"`, `"bringing_up"`, `"ready"`, `"failed"`, `"stopping"`), its `stamp`, `age` (s since the relay received it; the manager publishes at 1 Hz, so > 3 s = manager gone), `stages` = [{`name`, `title`, `state` (`pending` `starting` `ready` `warn` `failed` `blocked` `stopped`), `required`, `message` (the reason when not ready), `checks` = [{`label`, `ok` (true/false/null = measuring), `value`, `hint`}]}]. Logs, events and containers are left out. `null` until the manager has been seen. |
 | `bringup_reply` | {cmd, success, message, age} or null | the manager's answer to the last `bringup_go`/`bringup_stop` (`"bringup queued"` / `"stop queued"`; the real progress is in `bringup`) |
-| `last_cmd` | string or null | the last command name received (`goal`, `cancel`, `bringup_go`, `bringup_stop`), refused or not; unparseable messages don't count |
+| `mark_free_reply` | {success, message, age} or null | trav_map's answer to the last `mark_free`, e.g. `"2.7 m2 marked free, channel straight ahead up to 1.5 m past the camera, meets camera ground"` or `"refused: map not live (…)"`. The app shows it on the map for 8 s. |
+| `last_cmd` | string or null | the last command name received (`goal`, `cancel`, `bringup_go`, `bringup_stop`, `mark_free`), refused or not; unparseable messages don't count |
 | `last_cmd_age` | float or null | s since it arrived |
 | `rejected` | string or null | why the most recent message was refused (texts above); `null` once one is accepted |
 

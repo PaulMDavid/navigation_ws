@@ -8,7 +8,7 @@ import numpy as np
 
 # PNG grey values, as map_server writes trinary maps (and RViz shows them)
 FREE, OCCUPIED, UNKNOWN = 254, 0, 205
-NAV_COMMANDS = ('goal', 'cancel', 'bringup_go', 'bringup_stop')
+NAV_COMMANDS = ('goal', 'cancel', 'bringup_go', 'bringup_stop', 'mark_free')
 
 
 def parse_cmd(text):
@@ -69,8 +69,58 @@ def downsample_grid(data, width, height, max_size, occupied_thresh=65, free_thre
     return np.ascontiguousarray(img[::-1]), factor
 
 
+# /trav_map/grid (app_trav_map): value, name, colour (RGB, as in the offline test's video).
+# Lowest to highest priority when several cells fall on one pixel. Every value >= 50 blocks.
+TRAV = [(-1, 'unknown', (38, 38, 42)), (0, 'free', (65, 130, 91)), (50, 'slope', (245, 150, 40)),
+        (75, 'moving', (235, 60, 235)), (100, 'step', (225, 55, 55))]
+TRAV_BLOCKED = {50: 'too steep (orange)', 75: 'a moving object (magenta)', 100: 'a step (red)'}
+
+
+def crop_known(grid, margin):
+    """Smallest part of `grid` (2D, -1 = unknown) with every known cell, plus `margin` cells.
+    Returns (part, col0, row0), or None if nothing is known."""
+    known = grid >= 0
+    rows, cols = np.flatnonzero(known.any(axis=1)), np.flatnonzero(known.any(axis=0))
+    if rows.size == 0:
+        return None
+    r0, r1 = max(0, rows[0] - margin), min(grid.shape[0], rows[-1] + 1 + margin)
+    c0, c1 = max(0, cols[0] - margin), min(grid.shape[1], cols[-1] + 1 + margin)
+    return grid[r0:r1, c0:c1], int(c0), int(r0)
+
+
+def colour_grid(data, width, height, max_size, margin=20):
+    """/trav_map/grid -> (RGB image, factor, col0, row0), or None if nothing is known yet.
+
+    Cropped to the known cells plus `margin`, so the origin moves by (col0, row0) cells.
+    Blocks of factor x factor cells become one pixel with the worst class in them. Values
+    that are not in TRAV count as step. Rows are flipped as in downsample_grid."""
+    part = crop_known(np.asarray(data, dtype=np.int16).reshape(height, width), margin)
+    if part is None:
+        return None
+    g, c0, r0 = part
+    rank = np.full(g.shape, len(TRAV) - 1, np.uint8)
+    for i, (value, _, _) in enumerate(TRAV):
+        rank[g == value] = i
+    rank[g < 0] = 0
+    f = max(1, math.ceil(max(g.shape) / max_size))
+    h, w = math.ceil(g.shape[0] / f), math.ceil(g.shape[1] / f)
+    full = np.zeros((h * f, w * f), np.uint8)
+    full[:g.shape[0], :g.shape[1]] = rank
+    worst = full.reshape(h, f, w, f).max(axis=(1, 3))
+    lut = np.array([c for _, _, c in TRAV], np.uint8)
+    return np.ascontiguousarray(lut[worst][::-1]), f, c0, r0
+
+
+def cell_value(data, width, height, resolution, origin_xy, x, y):
+    """OccupancyGrid value at map point (x, y) (origin yaw 0), None outside the grid."""
+    u, v = math.floor((x - origin_xy[0]) / resolution), math.floor((y - origin_xy[1]) / resolution)
+    return int(data[v * width + u]) if 0 <= u < width and 0 <= v < height else None
+
+
 def encode_png(img):
     import cv2  # only the node needs it; the unit tests decode with it too
+    if img.ndim == 3:
+        img = img[:, :, ::-1]  # OpenCV wants BGR
     ok, buf = cv2.imencode('.png', img, [cv2.IMWRITE_PNG_COMPRESSION, 6])
     if not ok:
         raise RuntimeError('PNG encoding failed')
